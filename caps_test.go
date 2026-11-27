@@ -13,40 +13,61 @@ const sampleCaps = "(prot(monitor)type(lcd)model(U4323QE)cmds(01 02 03 07 0C E3 
 
 func TestCapabilityValues(t *testing.T) {
 	if got, want := capabilityValues(sampleCaps, 0x60), []uint32{15, 17, 18, 19, 27}; !reflect.DeepEqual(got, want) {
-		t.Errorf("entrées : got %v, want %v", got, want)
+		t.Errorf("inputs: got %v, want %v", got, want)
 	}
 	if got, want := capabilityValues(sampleCaps, 0xE7), []uint32{0, 1, 2, 3}; !reflect.DeepEqual(got, want) {
-		t.Errorf("USB : got %v, want %v", got, want)
+		t.Errorf("USB: got %v, want %v", got, want)
 	}
 	if got := capabilityValues(sampleCaps, 0x10); got != nil {
-		t.Errorf("une commande sans valeurs doit renvoyer nil, got %v", got)
+		t.Errorf("a command without values must return nil, got %v", got)
 	}
 	if got := capabilityValues(sampleCaps, 0x99); got != nil {
-		t.Errorf("une commande absente doit renvoyer nil, got %v", got)
+		t.Errorf("an absent command must return nil, got %v", got)
 	}
 	if got := capabilityValues("", 0x60); got != nil {
-		t.Errorf("chaîne vide : got %v", got)
+		t.Errorf("empty string: got %v", got)
 	}
-	// Des majuscules, des sous-groupes et des codes proches ne doivent pas tromper l'analyse.
+	// Upper case, sub-groups and similar codes must not fool the parser.
 	nested := "(VCP(60(0F 11(AA BB) 12) 61(01 02)))"
 	if got, want := capabilityValues(nested, 0x60), []uint32{15, 17, 18}; !reflect.DeepEqual(got, want) {
-		t.Errorf("sous-groupes : got %v, want %v", got, want)
+		t.Errorf("sub-groups: got %v, want %v", got, want)
 	}
 }
 
-func TestCapabilitiesFromString(t *testing.T) {
-	c, ok := capabilitiesFromString(sampleCaps)
-	if !ok || !c.FromMonitor || len(c.Inputs) != 5 || len(c.USB) != 4 {
-		t.Fatalf("capacités : %+v, %v", c, ok)
+func TestCapDataFromString(t *testing.T) {
+	d, ok := capDataFromString(sampleCaps)
+	if !ok || len(d.inputs) != 5 || len(d.usb) != 4 {
+		t.Fatalf("capabilities: %+v, %v", d, ok)
 	}
-	if c.Inputs[0].Value != 15 || c.Inputs[4].Value != 27 {
-		t.Errorf("les entrées doivent être triées : %+v", c.Inputs)
+	if d.inputs[0] != 15 || d.inputs[4] != 27 {
+		t.Errorf("inputs must be sorted: %v", d.inputs)
 	}
-	if _, ok := capabilitiesFromString("(prot(monitor))"); ok {
-		t.Error("une chaîne sans entrées ne doit pas être acceptée")
+	if _, ok := capDataFromString("(prot(monitor))"); ok {
+		t.Error("a string without inputs must not be accepted")
+	}
+}
+
+// The labels follow the current language; the values do not.
+func TestCapabilityLabelsFollowLanguage(t *testing.T) {
+	defer setLang(curLang())
+	d, _ := capDataFromString(sampleCaps)
+
+	setLang("en")
+	en := buildCapabilities(d, true, "")
+	setLang("fr")
+	fr := buildCapabilities(d, true, "")
+
+	if en.Inputs[1].Value != fr.Inputs[1].Value {
+		t.Error("values must not depend on the language")
+	}
+	if en.Inputs[1].Label != "HDMI 1 (value 17)" || fr.Inputs[1].Label != "HDMI 1 (valeur 17)" {
+		t.Errorf("labels: %q / %q", en.Inputs[1].Label, fr.Inputs[1].Label)
+	}
+	if en.Inputs[3].Label != "Input 19" || fr.Inputs[3].Label != "Entrée 19" {
+		t.Errorf("unnamed input: %q / %q", en.Inputs[3].Label, fr.Inputs[3].Label)
 	}
 	fb := fallbackCapabilities("x")
 	if fb.FromMonitor || len(fb.Inputs) == 0 || len(fb.USB) == 0 {
-		t.Errorf("repli : %+v", fb)
+		t.Errorf("fallback: %+v", fb)
 	}
 }

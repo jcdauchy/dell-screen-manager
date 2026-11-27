@@ -2,18 +2,15 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 )
 
-// Step est une écriture DDC/CI : la commande VCP (hexadécimal), sa valeur, puis une pause.
-// Avec Verify, la valeur est relue après l'écriture et réécrite tant que l'écran ne l'a pas prise
-// (certains écrans ignorent une écriture faite juste après un changement d'entrée).
+// Step is one DDC/CI write: the VCP command (hexadecimal), its value, then a pause.
+// With Verify, the value is read back after writing and rewritten until the monitor has taken it
+// (a monitor may ignore a write made right after an input change).
 type Step struct {
 	VCP     string `json:"vcp"`
 	Value   uint32 `json:"value"`
@@ -21,60 +18,102 @@ type Step struct {
 	Verify  bool   `json:"verify"`
 }
 
-// Computer décrit un ordinateur branché sur l'écran : sur quelle entrée vidéo et sur quel
-// câble USB amont. Les modes « plein écran », « USB » et « côte à côte » s'appuient dessus.
+// Computer is a computer plugged into the monitor: its video input and its USB upstream port.
+// The "full screen", "USB" and "side by side" modes are computed from it.
 type Computer struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
-	Video int    `json:"video"` // valeur de la commande 60 (0 = non définie)
-	USB   *int   `json:"usb"`   // valeur de la commande E7 (nil = non définie)
+	Video int    `json:"video"` // value of VCP command 60, input select (0 = not set)
+	USB   *int   `json:"usb"`   // value of VCP command E7, USB KVM (nil = not set)
 }
 
-// Types de modes.
+// Kinds of modes.
 const (
-	KindCustom = "custom" // suite d'étapes libres (valeur par défaut)
-	KindFull   = "full"   // un seul ordinateur en plein écran
-	KindUSB    = "usb"    // clavier/souris vers un ordinateur
-	KindPBP    = "pbp"    // deux ordinateurs côte à côte, l'ordinateur ciblé sur l'entrée principale
+	KindCustom = "custom" // free-form list of steps (default)
+	KindFull   = "full"   // one computer alone, full screen
+	KindUSB    = "usb"    // keyboard and mouse to one computer
+	KindPBP    = "pbp"    // two computers side by side; the target is on the main input
 )
 
-// Mode peut être lancé depuis l'interface ou un raccourci clavier. Un mode libre (« custom »)
-// porte ses propres étapes ; les autres sont calculés à partir de l'ordinateur ciblé.
+// Mode can be run from the UI, the tray menu or a global hotkey. A custom mode carries its own
+// steps; the other kinds are computed from the target computer.
 type Mode struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Hotkey string `json:"hotkey"`
 	Kind   string `json:"kind"`
-	Target string `json:"target"` // identifiant de l'ordinateur ciblé (modes non libres)
-	Steps  []Step `json:"steps"`  // modes libres uniquement
+	Target string `json:"target"` // ID of the target computer (non-custom modes)
+	Steps  []Step `json:"steps"`  // custom modes only
 }
 
 const (
 	configVersion = 3
-	// pbpSideBySide est la valeur de la commande E9 du U4323QE pour « deux sources côte à côte » ;
-	// 0 = une seule source en plein écran.
+	// pbpSideBySide is the value of VCP command E9 (Dell, observed on a U4323QE) for "two sources
+	// side by side"; 0 means a single source in full screen.
 	pbpSideBySide = 36
 )
 
 type Config struct {
 	Version      int        `json:"version"`
+	Language     string     `json:"language"` // "auto" (or empty), "en" or "fr"
 	MonitorIndex int        `json:"monitorIndex"`
-	IconPinned   bool       `json:"iconPinned"` // l'icône a déjà été épinglée une fois dans la zone de notification
+	IconPinned   bool       `json:"iconPinned"` // the tray icon was already pinned once
 	Computers    []Computer `json:"computers"`
 	Modes        []Mode     `json:"modes"`
 }
 
 func intPtr(v int) *int { return &v }
 
-// Valeurs observées sur un Dell U4323QE (voir README).
-func defaultComputers() []Computer {
+// defaultNames holds the names given to the default computers and modes, per language.
+type defaultNames struct {
+	desktop, laptop                                        string
+	twoPCs, desktopFull, laptopFull, usbDesktop, usbLaptop string
+}
+
+var (
+	namesEN = defaultNames{"Desktop", "Laptop",
+		"Two PCs side by side", "Desktop full screen", "Laptop full screen",
+		"Keyboard/mouse to the desktop", "Keyboard/mouse to the laptop"}
+	namesFR = defaultNames{"Desktop", "Portable",
+		"Deux PC côte à côte", "Desktop en plein écran", "Portable en plein écran",
+		"Clavier/souris vers le desktop", "Clavier/souris vers le portable"}
+)
+
+// defaultConfig is the configuration of a first run. The values (HDMI 1 for the desktop, USB-C for the
+// laptop, USB ports 5440 and 1) are the ones observed on a Dell U4323QE; the detection assistant
+// finds the right ones on another monitor.
+func defaultConfig(lang string) Config {
+	n := namesEN
+	if lang == "fr" {
+		n = namesFR
+	}
+	return Config{
+		Version:  configVersion,
+		Language: "auto",
+		Computers: []Computer{
+			{ID: "desktop", Name: n.desktop, Video: 17, USB: intPtr(5440)},
+			{ID: "laptop", Name: n.laptop, Video: 27, USB: intPtr(1)},
+		},
+		Modes: []Mode{
+			{ID: "two-pcs", Name: n.twoPCs, Hotkey: "Ctrl+Alt+1", Kind: KindPBP, Target: "laptop"},
+			{ID: "desktop-full", Name: n.desktopFull, Hotkey: "Ctrl+Alt+2", Kind: KindFull, Target: "desktop"},
+			{ID: "laptop-full", Name: n.laptopFull, Hotkey: "Ctrl+Alt+3", Kind: KindFull, Target: "laptop"},
+			{ID: "usb-desktop", Name: n.usbDesktop, Hotkey: "Ctrl+Alt+4", Kind: KindUSB, Target: "desktop"},
+			{ID: "usb-laptop", Name: n.usbLaptop, Hotkey: "Ctrl+Alt+5", Kind: KindUSB, Target: "laptop"},
+		},
+	}
+}
+
+// Defaults shipped before configuration version 3 (French identifiers), used only to migrate the
+// configurations written by those versions.
+func legacyComputers() []Computer {
 	return []Computer{
 		{ID: "desktop", Name: "Desktop", Video: 17, USB: intPtr(5440)},
 		{ID: "portable", Name: "Portable", Video: 27, USB: intPtr(1)},
 	}
 }
 
-func defaultModes() []Mode {
+func legacyModes() []Mode {
 	return []Mode{
 		{ID: "deux-pc", Name: "Deux PC côte à côte", Hotkey: "Ctrl+Alt+1", Kind: KindPBP, Target: "portable"},
 		{ID: "desktop-plein", Name: "Desktop en plein écran", Hotkey: "Ctrl+Alt+2", Kind: KindFull, Target: "desktop"},
@@ -84,19 +123,15 @@ func defaultModes() []Mode {
 	}
 }
 
-func defaultConfig() Config {
-	return Config{Version: configVersion, Computers: defaultComputers(), Modes: defaultModes()}
-}
-
-// migrate met à niveau une configuration enregistrée par une version précédente : les ordinateurs
-// par défaut sont créés, les modes par défaut deviennent des modes calculés à partir d'eux, et ceux
-// qui manquent sont ajoutés. Les modes créés par l'utilisateur ne sont pas touchés.
+// migrate upgrades a configuration written by an earlier version: the shipped computers are created,
+// the shipped modes become modes computed from them, and missing ones are added. Modes created by the
+// user are left alone. It reports whether anything changed.
 func (c *Config) migrate() bool {
 	if c.Version >= configVersion {
 		return false
 	}
 	if len(c.Computers) == 0 {
-		c.Computers = defaultComputers()
+		c.Computers = legacyComputers()
 	}
 	byID := map[string]int{}
 	used := map[string]bool{}
@@ -107,7 +142,7 @@ func (c *Config) migrate() bool {
 			c.Modes[i].Kind = KindCustom
 		}
 	}
-	for _, d := range defaultModes() {
+	for _, d := range legacyModes() {
 		if i, ok := byID[d.ID]; ok {
 			c.Modes[i].Kind, c.Modes[i].Target, c.Modes[i].Steps = d.Kind, d.Target, nil
 			continue
@@ -116,6 +151,9 @@ func (c *Config) migrate() bool {
 			d.Hotkey = ""
 		}
 		c.Modes = append(c.Modes, d)
+	}
+	if c.Language == "" {
+		c.Language = "auto"
 	}
 	c.Version = configVersion
 	return true
@@ -130,8 +168,8 @@ func (c Config) computer(id string) (Computer, bool) {
 	return Computer{}, false
 }
 
-// resolve calcule les étapes d'un mode. Les modes libres renvoient leurs propres étapes ; les
-// autres sont construits à partir de l'ordinateur ciblé.
+// resolve computes the steps of a mode. Custom modes return their own steps; the others are built
+// from the target computer.
 func (c Config) resolve(m Mode) ([]Step, error) {
 	switch m.Kind {
 	case "", KindCustom:
@@ -139,10 +177,10 @@ func (c Config) resolve(m Mode) ([]Step, error) {
 	case KindFull, KindPBP:
 		comp, ok := c.computer(m.Target)
 		if !ok {
-			return nil, fmt.Errorf("le mode %q cible un ordinateur qui n'existe plus", m.Name)
+			return nil, Errf("the mode %q targets a computer that no longer exists", m.Name)
 		}
 		if comp.Video == 0 {
-			return nil, fmt.Errorf("l'ordinateur %q n'a pas d'entrée vidéo définie", comp.Name)
+			return nil, Errf("the computer %q has no video input set", comp.Name)
 		}
 		var pbp uint32
 		if m.Kind == KindPBP {
@@ -155,14 +193,14 @@ func (c Config) resolve(m Mode) ([]Step, error) {
 	case KindUSB:
 		comp, ok := c.computer(m.Target)
 		if !ok {
-			return nil, fmt.Errorf("le mode %q cible un ordinateur qui n'existe plus", m.Name)
+			return nil, Errf("the mode %q targets a computer that no longer exists", m.Name)
 		}
 		if comp.USB == nil {
-			return nil, fmt.Errorf("l'ordinateur %q n'a pas de port USB défini", comp.Name)
+			return nil, Errf("the computer %q has no USB port set", comp.Name)
 		}
 		return []Step{{VCP: "E7", Value: uint32(*comp.USB)}}, nil
 	}
-	return nil, fmt.Errorf("type de mode inconnu : %q", m.Kind)
+	return nil, Errf("unknown mode type: %q", m.Kind)
 }
 
 func configDir() string {
@@ -175,14 +213,16 @@ func configDir() string {
 
 func configPath() string { return filepath.Join(configDir(), "config.json") }
 
+// loadConfig reads the configuration, creating the default one on a first run and migrating older
+// versions.
 func loadConfig() Config {
 	b, err := os.ReadFile(configPath())
 	if err != nil {
-		return defaultConfig()
+		return defaultConfig(resolveLang("auto"))
 	}
 	var c Config
 	if json.Unmarshal(b, &c) != nil || len(c.Modes) == 0 {
-		return defaultConfig()
+		return defaultConfig(resolveLang("auto"))
 	}
 	if c.migrate() {
 		_ = saveConfig(c)
@@ -219,12 +259,12 @@ func parseVCP(s string) (byte, error) {
 	s = strings.TrimSpace(strings.TrimPrefix(strings.ToLower(s), "0x"))
 	n, err := strconv.ParseUint(s, 16, 8)
 	if err != nil {
-		return 0, fmt.Errorf("code VCP %q invalide (hexadécimal attendu, ex. E9)", s)
+		return 0, Errf("invalid VCP code %q (hexadecimal expected, e.g. E9)", s)
 	}
 	return byte(n), nil
 }
 
-// validateComputers nettoie et vérifie les ordinateurs envoyés par l'interface.
+// validateComputers cleans up and checks the computers sent by the UI.
 func validateComputers(in []Computer) ([]Computer, error) {
 	seen := map[string]bool{}
 	names := map[string]bool{}
@@ -232,27 +272,27 @@ func validateComputers(in []Computer) ([]Computer, error) {
 	for i, c := range in {
 		c.Name = strings.TrimSpace(c.Name)
 		if c.Name == "" {
-			return nil, fmt.Errorf("l'ordinateur n°%d n'a pas de nom", i+1)
+			return nil, Errf("computer #%d has no name", i+1)
 		}
 		if c.ID == "" || seen[c.ID] {
-			return nil, fmt.Errorf("identifiant en double ou vide pour l'ordinateur %q", c.Name)
+			return nil, Errf("duplicate or empty identifier for the computer %q", c.Name)
 		}
 		if names[strings.ToLower(c.Name)] {
-			return nil, fmt.Errorf("deux ordinateurs s'appellent %q", c.Name)
+			return nil, Errf("two computers are named %q", c.Name)
 		}
 		seen[c.ID], names[strings.ToLower(c.Name)] = true, true
 		if c.Video < 0 || c.Video > 255 {
-			return nil, fmt.Errorf("%s : entrée vidéo hors limites (0 à 255)", c.Name)
+			return nil, Errf("%s: video input out of range (0 to 255)", c.Name)
 		}
 		if c.USB != nil && (*c.USB < 0 || *c.USB > 65535) {
-			return nil, fmt.Errorf("%s : valeur USB hors limites (0 à 65535)", c.Name)
+			return nil, Errf("%s: USB value out of range (0 to 65535)", c.Name)
 		}
 		out = append(out, c)
 	}
 	return out, nil
 }
 
-// validateModes nettoie et vérifie les modes envoyés par l'interface.
+// validateModes cleans up and checks the modes sent by the UI.
 func validateModes(modes []Mode, computers []Computer) ([]Mode, error) {
 	known := map[string]bool{}
 	for _, c := range computers {
@@ -263,10 +303,10 @@ func validateModes(modes []Mode, computers []Computer) ([]Mode, error) {
 	for i, m := range modes {
 		m.Name = strings.TrimSpace(m.Name)
 		if m.Name == "" {
-			return nil, fmt.Errorf("le mode n°%d n'a pas de nom", i+1)
+			return nil, Errf("mode #%d has no name", i+1)
 		}
 		if m.ID == "" || seen[m.ID] {
-			return nil, fmt.Errorf("identifiant en double ou vide pour %q", m.Name)
+			return nil, Errf("duplicate or empty identifier for the mode %q", m.Name)
 		}
 		seen[m.ID] = true
 		switch m.Kind {
@@ -274,142 +314,40 @@ func validateModes(modes []Mode, computers []Computer) ([]Mode, error) {
 			m.Kind, m.Target = KindCustom, ""
 		case KindFull, KindPBP, KindUSB:
 			if !known[m.Target] {
-				return nil, fmt.Errorf("%s : ordinateur ciblé introuvable", m.Name)
+				return nil, Errf("%s: target computer not found", m.Name)
 			}
 			m.Steps = nil
 		default:
-			return nil, fmt.Errorf("%s : type de mode inconnu %q", m.Name, m.Kind)
+			return nil, Errf("%s: unknown mode type %q", m.Name, m.Kind)
 		}
 		for j := range m.Steps {
 			if _, err := parseVCP(m.Steps[j].VCP); err != nil {
-				return nil, fmt.Errorf("%s, étape %d: %v", m.Name, j+1, err)
+				return nil, Errf("%s, step %d: %v", m.Name, j+1, err)
 			}
 			m.Steps[j].VCP = strings.ToUpper(strings.TrimSpace(m.Steps[j].VCP))
 			if m.Steps[j].DelayMs < 0 || m.Steps[j].DelayMs > 60000 {
-				return nil, fmt.Errorf("%s, étape %d: pause hors limites (0 à 60000 ms)", m.Name, j+1)
+				return nil, Errf("%s, step %d: pause out of range (0 to 60000 ms)", m.Name, j+1)
 			}
 		}
 		if m.Hotkey != "" {
 			hk, err := parseHotkey(m.Hotkey)
 			if err != nil {
-				return nil, fmt.Errorf("%s: %v", m.Name, err)
+				return nil, Errf("%s: %v", m.Name, err)
 			}
 			m.Hotkey = hk.String()
 		}
 		out = append(out, m)
 	}
-	// Deux modes ne peuvent pas partager le même raccourci.
+	// Two modes cannot share a hotkey.
 	used := map[string]string{}
 	for _, m := range out {
 		if m.Hotkey == "" {
 			continue
 		}
 		if other, ok := used[m.Hotkey]; ok {
-			return nil, fmt.Errorf("le raccourci %s est utilisé par %q et %q", m.Hotkey, other, m.Name)
+			return nil, Errf("the shortcut %s is used by %q and %q", m.Hotkey, other, m.Name)
 		}
 		used[m.Hotkey] = m.Name
 	}
 	return out, nil
-}
-
-// ---- Raccourcis clavier ----
-
-const (
-	modAlt   = 0x1
-	modCtrl  = 0x2
-	modShift = 0x4
-	modWin   = 0x8
-)
-
-type hotkey struct {
-	Mods uint32
-	VK   uint32
-	Key  string // nom canonique de la touche
-}
-
-var namedKeys = map[string]uint32{
-	"Left": 0x25, "Up": 0x26, "Right": 0x27, "Down": 0x28,
-	"Home": 0x24, "End": 0x23, "PageUp": 0x21, "PageDown": 0x22,
-	"Insert": 0x2D, "Delete": 0x2E, "Space": 0x20,
-}
-
-func parseHotkey(s string) (hotkey, error) {
-	var hk hotkey
-	parts := strings.Split(strings.ReplaceAll(s, " ", ""), "+")
-	for i, p := range parts {
-		last := i == len(parts)-1
-		switch strings.ToLower(p) {
-		case "ctrl", "control":
-			hk.Mods |= modCtrl
-		case "alt":
-			hk.Mods |= modAlt
-		case "shift":
-			hk.Mods |= modShift
-		case "win", "meta":
-			hk.Mods |= modWin
-		default:
-			if !last || hk.VK != 0 {
-				return hk, fmt.Errorf("raccourci %q invalide", s)
-			}
-			vk, key, ok := parseKey(p)
-			if !ok {
-				return hk, fmt.Errorf("touche %q non prise en charge", p)
-			}
-			hk.VK, hk.Key = vk, key
-		}
-	}
-	if hk.VK == 0 {
-		return hk, fmt.Errorf("raccourci %q sans touche", s)
-	}
-	if hk.Mods == 0 {
-		return hk, errors.New("un raccourci doit contenir Ctrl, Alt, Maj ou Win")
-	}
-	return hk, nil
-}
-
-func parseKey(p string) (vk uint32, key string, ok bool) {
-	u := strings.ToUpper(p)
-	switch {
-	case len(u) == 1 && u[0] >= 'A' && u[0] <= 'Z':
-		return uint32(u[0]), u, true
-	case len(u) == 1 && u[0] >= '0' && u[0] <= '9':
-		return uint32(u[0]), u, true
-	case strings.HasPrefix(u, "NUM") && len(u) == 4 && u[3] >= '0' && u[3] <= '9':
-		return 0x60 + uint32(u[3]-'0'), "Num" + u[3:], true
-	case strings.HasPrefix(u, "F"):
-		n, err := strconv.Atoi(u[1:])
-		if err == nil && n >= 1 && n <= 24 {
-			return 0x70 + uint32(n-1), "F" + strconv.Itoa(n), true
-		}
-	}
-	names := make([]string, 0, len(namedKeys))
-	for k := range namedKeys {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	for _, k := range names {
-		if strings.EqualFold(k, p) {
-			return namedKeys[k], k, true
-		}
-	}
-	return 0, "", false
-}
-
-// String renvoie la forme canonique : Ctrl+Alt+Shift+Win+Touche.
-func (h hotkey) String() string {
-	var parts []string
-	if h.Mods&modCtrl != 0 {
-		parts = append(parts, "Ctrl")
-	}
-	if h.Mods&modAlt != 0 {
-		parts = append(parts, "Alt")
-	}
-	if h.Mods&modShift != 0 {
-		parts = append(parts, "Shift")
-	}
-	if h.Mods&modWin != 0 {
-		parts = append(parts, "Win")
-	}
-	parts = append(parts, h.Key)
-	return strings.Join(parts, "+")
 }

@@ -3,8 +3,6 @@
 package main
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"syscall"
@@ -12,7 +10,7 @@ import (
 	"unsafe"
 )
 
-// Accès DDC/CI (VESA MCCS) via l'API Windows "Monitor Configuration" (dxva2).
+// DDC/CI (VESA MCCS) access through the Windows "Monitor Configuration" API (dxva2).
 
 var (
 	user32                  = syscall.NewLazyDLL("user32.dll")
@@ -27,7 +25,7 @@ var (
 	procCapReq              = dxva2.NewProc("CapabilitiesRequestAndCapabilitiesReply")
 )
 
-// physicalMonitor reproduit PHYSICAL_MONITOR (8 + 256 octets en 64 bits).
+// physicalMonitor mirrors PHYSICAL_MONITOR (8 + 256 bytes on 64-bit).
 type physicalMonitor struct {
 	Handle uintptr
 	Desc   [128]uint16
@@ -50,9 +48,8 @@ func enumHMonitors() []uintptr {
 	return append([]uintptr(nil), enumList...)
 }
 
-// openMonitors ouvre les poignées physiques. À refermer avec closeMonitors.
-// Les poignées ne sont jamais conservées : un changement de mode (PBP) modifie
-// la topologie de l'affichage et les invalide.
+// openMonitors opens the physical handles; close them with closeMonitors. Handles are never kept:
+// changing the PBP mode changes the display topology and invalidates them.
 func openMonitors() []physicalMonitor {
 	var out []physicalMonitor
 	for _, hm := range enumHMonitors() {
@@ -88,15 +85,15 @@ func monitorDescriptions() []string {
 	return out
 }
 
-// withMonitor ouvre l'écran n°idx le temps de l'appel de fn.
+// withMonitor opens monitor number idx for the duration of fn.
 func withMonitor(idx int, fn func(h uintptr) error) error {
 	ms := openMonitors()
 	defer closeMonitors(ms)
 	if len(ms) == 0 {
-		return errors.New("aucun écran compatible DDC/CI détecté")
+		return Errf("no DDC/CI-capable monitor detected")
 	}
 	if idx < 0 || idx >= len(ms) {
-		return fmt.Errorf("écran n°%d introuvable (%d détecté(s))", idx, len(ms))
+		return Errf("monitor #%d not found (%d detected)", idx, len(ms))
 	}
 	return fn(ms[idx].Handle)
 }
@@ -112,7 +109,7 @@ func getVCP(h uintptr, code byte) (cur, max uint32, err error) {
 		err = e
 		time.Sleep(300 * time.Millisecond)
 	}
-	return 0, 0, fmt.Errorf("lecture de la commande %02X impossible: %v", code, err)
+	return 0, 0, Errf("cannot read command %02X: %v", code, err)
 }
 
 func setVCP(h uintptr, code byte, value uint32) error {
@@ -125,10 +122,10 @@ func setVCP(h uintptr, code byte, value uint32) error {
 		err = e
 		time.Sleep(500 * time.Millisecond)
 	}
-	return fmt.Errorf("écriture de la commande %02X=%d impossible: %v", code, value, err)
+	return Errf("cannot write command %02X=%d: %v", code, value, err)
 }
 
-// ReadVCP lit la valeur courante d'une commande sur l'écran n°idx.
+// ReadVCP reads the current value of a command on monitor number idx.
 func ReadVCP(idx int, code byte) (uint32, error) {
 	var v uint32
 	err := withMonitor(idx, func(h uintptr) error {
@@ -139,18 +136,18 @@ func ReadVCP(idx int, code byte) (uint32, error) {
 	return v, err
 }
 
-// ReadCapabilities demande à l'écran sa chaîne de capacités (liste des commandes et de leurs
-// valeurs permises). L'échange est lent : plusieurs secondes.
+// ReadCapabilities asks the monitor for its capabilities string (the commands it supports and their
+// allowed values). The exchange is slow: several seconds.
 func ReadCapabilities(idx int) (string, error) {
 	var out string
 	err := withMonitor(idx, func(h uintptr) error {
 		var n uint32
 		if r, _, e := procCapLen.Call(h, uintptr(unsafe.Pointer(&n))); r == 0 || n == 0 {
-			return fmt.Errorf("longueur des capacités illisible : %v", e)
+			return Errf("cannot read the capabilities length: %v", e)
 		}
 		buf := make([]byte, n)
 		if r, _, e := procCapReq.Call(h, uintptr(unsafe.Pointer(&buf[0])), uintptr(n)); r == 0 {
-			return fmt.Errorf("capacités illisibles : %v", e)
+			return Errf("cannot read the capabilities: %v", e)
 		}
 		out = strings.TrimRight(string(buf), "\x00")
 		return nil
@@ -158,7 +155,7 @@ func ReadCapabilities(idx int) (string, error) {
 	return out, err
 }
 
-// WriteVCP écrit une valeur sur l'écran n°idx.
+// WriteVCP writes a value on monitor number idx.
 func WriteVCP(idx int, code byte, value uint32) error {
 	return withMonitor(idx, func(h uintptr) error { return setVCP(h, code, value) })
 }

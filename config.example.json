@@ -1,20 +1,21 @@
 {
   "version": 3,
+  "language": "auto",
   "monitorIndex": 0,
   "iconPinned": false,
   "computers": [
     { "id": "desktop", "name": "Desktop", "video": 17, "usb": 5440 },
-    { "id": "portable", "name": "Portable", "video": 27, "usb": 1 }
+    { "id": "laptop", "name": "Laptop", "video": 27, "usb": 1 }
   ],
   "modes": [
-    { "id": "deux-pc", "name": "Deux PC côte à côte", "hotkey": "Ctrl+Alt+1", "kind": "pbp", "target": "portable", "steps": null },
-    { "id": "desktop-plein", "name": "Desktop en plein écran", "hotkey": "Ctrl+Alt+2", "kind": "full", "target": "desktop", "steps": null },
-    { "id": "portable-plein", "name": "Portable en plein écran", "hotkey": "Ctrl+Alt+5", "kind": "full", "target": "portable", "steps": null },
-    { "id": "usb-desktop", "name": "Clavier/souris vers le desktop", "hotkey": "Ctrl+Alt+3", "kind": "usb", "target": "desktop", "steps": null },
-    { "id": "usb-portable", "name": "Clavier/souris vers le portable", "hotkey": "Ctrl+Alt+4", "kind": "usb", "target": "portable", "steps": null },
+    { "id": "two-pcs", "name": "Two PCs side by side", "hotkey": "Ctrl+Alt+1", "kind": "pbp", "target": "laptop", "steps": null },
+    { "id": "desktop-full", "name": "Desktop full screen", "hotkey": "Ctrl+Alt+2", "kind": "full", "target": "desktop", "steps": null },
+    { "id": "laptop-full", "name": "Laptop full screen", "hotkey": "Ctrl+Alt+3", "kind": "full", "target": "laptop", "steps": null },
+    { "id": "usb-desktop", "name": "Keyboard/mouse to the desktop", "hotkey": "Ctrl+Alt+4", "kind": "usb", "target": "desktop", "steps": null },
+    { "id": "usb-laptop", "name": "Keyboard/mouse to the laptop", "hotkey": "Ctrl+Alt+5", "kind": "usb", "target": "laptop", "steps": null },
     {
-      "id": "luminosite-50",
-      "name": "Exemple de mode libre : luminosité à 50 %",
+      "id": "brightness-50",
+      "name": "Custom mode example: brightness at 50%",
       "hotkey": "",
       "kind": "custom",
       "target": "",

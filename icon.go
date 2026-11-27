@@ -8,7 +8,7 @@ import (
 	"image/png"
 )
 
-// trayIcon fabrique une icône ICO (PNG intégré, 32x32) : un écran partagé en deux.
+// trayIcon builds an ICO icon (embedded 32x32 PNG): a screen split in two.
 func trayIcon() []byte {
 	const n = 32
 	img := image.NewNRGBA(image.Rect(0, 0, n, n))
@@ -28,12 +28,12 @@ func trayIcon() []byte {
 			img.SetNRGBA(x, y, right)
 		}
 	}
-	for y := 24; y < 28; y++ { // pied
+	for y := 24; y < 28; y++ { // stand neck
 		for x := 14; x < 18; x++ {
 			img.SetNRGBA(x, y, bg)
 		}
 	}
-	for x := 9; x < 23; x++ { // socle
+	for x := 9; x < 23; x++ { // stand base
 		img.SetNRGBA(x, 28, bg)
 		img.SetNRGBA(x, 29, bg)
 	}
@@ -43,10 +43,10 @@ func trayIcon() []byte {
 
 	var ico bytes.Buffer
 	binary.Write(&ico, binary.LittleEndian, [3]uint16{0, 1, 1}) // ICONDIR
-	ico.Write([]byte{n, n, 0, 0})                               // largeur, hauteur, palette, réservé
-	binary.Write(&ico, binary.LittleEndian, [2]uint16{1, 32})   // plans, profondeur
+	ico.Write([]byte{n, n, 0, 0})                               // width, height, palette, reserved
+	binary.Write(&ico, binary.LittleEndian, [2]uint16{1, 32})   // planes, bit depth
 	binary.Write(&ico, binary.LittleEndian, uint32(pngBuf.Len()))
-	binary.Write(&ico, binary.LittleEndian, uint32(22)) // offset des données
+	binary.Write(&ico, binary.LittleEndian, uint32(22)) // offset of the image data
 	ico.Write(pngBuf.Bytes())
 	return ico.Bytes()
 }

@@ -39,8 +39,8 @@ type hkRequest struct {
 
 var hkReload = make(chan hkRequest)
 
-// startHotkeys lance la boucle de messages qui reçoit les raccourcis globaux.
-// RegisterHotKey est lié au thread appelant : tout se passe donc sur un thread dédié.
+// startHotkeys runs the message loop that receives the global hotkeys. RegisterHotKey is bound to
+// the calling thread, so everything happens on a dedicated, locked thread.
 func startHotkeys(trigger func(modeID string)) {
 	go func() {
 		runtime.LockOSThread()
@@ -77,7 +77,7 @@ func startHotkeys(trigger func(modeID string)) {
 					n := i + 1
 					r, _, _ := procRegisterHotKey.Call(0, uintptr(n), uintptr(hk.Mods|modNoRepeat), uintptr(hk.VK))
 					if r == 0 {
-						errs[md.ID] = "raccourci déjà utilisé par Windows ou une autre application"
+						errs[md.ID] = T("shortcut already used by Windows or another application")
 						continue
 					}
 					registered[n] = md.ID
@@ -89,7 +89,7 @@ func startHotkeys(trigger func(modeID string)) {
 	}()
 }
 
-// setHotkeys enregistre les raccourcis des modes et renvoie les erreurs par identifiant de mode.
+// setHotkeys registers the hotkeys of the modes and returns the errors by mode ID.
 func setHotkeys(modes []Mode) map[string]string {
 	req := hkRequest{modes: modes, reply: make(chan map[string]string, 1)}
 	hkReload <- req

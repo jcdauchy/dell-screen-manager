@@ -8,17 +8,18 @@ import (
 	"time"
 )
 
-const maxLogSize = 512 << 10 // au-delà, l'ancien journal est conservé en app.log.old
+const maxLogSize = 512 << 10 // above this, the old log is kept as app.log.old
 
 var (
 	logMu   sync.Mutex
 	logFile *os.File
-	logEcho bool // affiche aussi les lignes dans le terminal (ligne de commande)
+	logEcho bool // also print the lines to the terminal (command line)
 )
 
 func logPath() string { return filepath.Join(configDir(), "app.log") }
 
-// initLog ouvre le journal. Sans effet si le dossier n'est pas accessible.
+// initLog opens the log file. It does nothing if the folder is not accessible.
+// Log lines are for troubleshooting and are always in English.
 func initLog() {
 	_ = os.MkdirAll(configDir(), 0o755)
 	if st, err := os.Stat(logPath()); err == nil && st.Size() > maxLogSize {

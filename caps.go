@@ -5,13 +5,13 @@ import (
 	"strings"
 )
 
-// capabilityValues extrait d'une chaîne de capacités MCCS (celle que l'écran renvoie sur
-// demande) les valeurs permises d'une commande VCP. Exemple de chaîne :
+// capabilityValues extracts from an MCCS capabilities string (the one the monitor returns on request)
+// the allowed values of a VCP command. Example string:
 //
 //	(prot(monitor)type(lcd)vcp(10 12 60(0F 11 12 1B) E7(00 01))mccs_ver(2.2))
 //
-// capabilityValues(chaîne, 0x60) renvoie 15, 17, 18, 27. Renvoie nil si la commande est absente
-// ou n'a pas de liste de valeurs.
+// capabilityValues(string, 0x60) returns 15, 17, 18, 27. It returns nil if the command is absent or
+// has no list of values.
 func capabilityValues(caps string, code byte) []uint32 {
 	low := strings.ToLower(caps)
 	start := strings.Index(low, "vcp(")
@@ -19,11 +19,11 @@ func capabilityValues(caps string, code byte) []uint32 {
 		return nil
 	}
 	s := low[start+len("vcp("):]
-	want := strconv.FormatUint(uint64(code)|0x100, 16)[1:] // deux chiffres hexadécimaux, ex. "0f"
+	want := strconv.FormatUint(uint64(code)|0x100, 16)[1:] // two hexadecimal digits, e.g. "0f"
 	for i := 0; i < len(s); {
 		switch c := s[i]; {
 		case c == ')':
-			return nil // fin de la section vcp(...)
+			return nil // end of the vcp(...) section
 		case c == ' ':
 			i++
 			continue
@@ -33,7 +33,7 @@ func capabilityValues(caps string, code byte) []uint32 {
 			j++
 		}
 		if j == i {
-			i++ // caractère inattendu
+			i++ // unexpected character
 			continue
 		}
 		tok := s[i:j]
@@ -52,8 +52,8 @@ func capabilityValues(caps string, code byte) []uint32 {
 	return nil
 }
 
-// readGroup lit un groupe « (… ) » à partir de s[i] == '(' et renvoie ses valeurs de premier
-// niveau (les sous-groupes sont ignorés), ainsi que l'index qui suit la parenthèse fermante.
+// readGroup reads a "( ... )" group starting at s[i] == '(' and returns its top-level values
+// (sub-groups are ignored), and the index after the closing parenthesis.
 func readGroup(s string, i int) ([]uint32, int) {
 	depth := 0
 	var vals []uint32

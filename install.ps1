@@ -1,57 +1,62 @@
 ﻿<#
 .SYNOPSIS
-    Installe (ou désinstalle) Dell Screen Manager sur cet ordinateur.
+    Installs (or uninstalls) Dell Screen Manager on this computer.
 
 .DESCRIPTION
-    - copie le programme dans un dossier d'installation (par défaut C:\Program Files\DellScreenManager) ;
-    - crée un raccourci avec icône dans le menu Démarrer (et, en option, sur le bureau) ;
-    - ajoute le programme au démarrage de Windows pour que l'icône apparaisse dans la zone de
-      notification et que les raccourcis clavier fonctionnent dès l'ouverture de session ;
-    - lance le programme.
+    - copies the program to an installation folder (default: C:\Program Files\DellScreenManager);
+    - creates a Start menu shortcut with an icon (and, optionally, a desktop one);
+    - adds the program to Windows startup so that the tray icon and the global hotkeys are available
+      as soon as you sign in;
+    - starts the program.
 
-    Le script a besoin des droits administrateur (dossier Program Files, menu Démarrer commun) : s'il
-    n'est pas déjà élevé, il se relance tout seul en mode élevé (une fenêtre UAC s'affiche).
+    The script needs administrator rights (Program Files, common Start menu). If it is not already
+    elevated, it relaunches itself elevated (a UAC prompt appears).
 
-    Le programme est cherché dans cet ordre : -ExePath, puis dossier du script, puis .\dist.
-    Sinon, depuis un clone du dépôt, il est compilé si Go est installé (voir -Build et -InstallGo).
+    The program is looked for in this order: -ExePath, the script folder, then .\dist.
+    Otherwise, from a clone of the repository, it is built if Go is installed (see -Build, -InstallGo).
 
-    La configuration (modes, raccourcis) est propre à chaque utilisateur Windows, dans
-    %APPDATA%\DellScreenManager. Pour reprendre celle d'un autre ordinateur, copiez son config.json.
+    The configuration (modes, hotkeys) belongs to each Windows user, in %APPDATA%\DellScreenManager.
+    To reuse the one of another computer, copy its config.json there.
+
+    Messages are shown in French if the Windows display language is French, in English otherwise
+    (see -Language).
 
 .PARAMETER InstallDir
-    Dossier d'installation. Par défaut : C:\Program Files\DellScreenManager.
+    Installation folder. Default: C:\Program Files\DellScreenManager.
 .PARAMETER ExePath
-    Chemin du programme déjà compilé à installer.
+    Path of an already built program to install.
 .PARAMETER Build
-    Force la compilation depuis les sources du dépôt (Go requis), même si un exe est présent.
+    Forces a build from the repository sources (Go required), even if an exe is present.
 .PARAMETER InstallGo
-    Avec -Build ou en l'absence d'exe : installe Go avec winget s'il manque.
+    With -Build, or when no exe is found: installs Go with winget if it is missing.
 .PARAMETER AllUsers
-    Démarrage automatique pour tous les utilisateurs (clé HKLM) au lieu de l'utilisateur actuel (HKCU).
+    Start with Windows for all users (HKLM key) instead of the current user (HKCU).
 .PARAMETER NoStartup
-    Ne pas ajouter le programme au démarrage de Windows.
+    Do not add the program to Windows startup.
 .PARAMETER NoShortcut
-    Ne pas créer de raccourci dans le menu Démarrer.
+    Do not create a Start menu shortcut.
 .PARAMETER DesktopShortcut
-    Crée aussi un raccourci sur le bureau.
+    Also create a shortcut on the desktop.
 .PARAMETER NoLaunch
-    Ne pas lancer le programme à la fin.
+    Do not start the program at the end.
 .PARAMETER Uninstall
-    Désinstalle : retire le démarrage automatique, les raccourcis et les fichiers installés.
+    Uninstalls: removes the startup entry, the shortcuts and the installed files.
 .PARAMETER RemoveConfig
-    Avec -Uninstall : supprime aussi la configuration et le journal de l'utilisateur.
+    With -Uninstall: also deletes the user's configuration and log.
 .PARAMETER NoPause
-    Ne pas attendre une touche avant de fermer la fenêtre élevée.
+    Do not wait for a key before closing the elevated window.
+.PARAMETER Language
+    Language of the messages: auto (default), en or fr.
 
 .EXAMPLE
     .\install.ps1
-    Installe l'exe placé à côté du script (ou dans .\dist).
+    Installs the exe placed next to the script (or in .\dist).
 .EXAMPLE
     .\install.ps1 -Build -InstallGo
-    Compile depuis le dépôt (installe Go via winget si besoin), puis installe.
+    Builds from the repository (installs Go with winget if needed), then installs.
 .EXAMPLE
     .\install.ps1 -Uninstall
-    Désinstalle en conservant la configuration.
+    Uninstalls, keeping the configuration.
 #>
 [CmdletBinding()]
 param(
@@ -67,19 +72,66 @@ param(
     [switch]$Uninstall,
     [switch]$RemoveConfig,
     [switch]$NoPause,
-    # Noms utilisés pour le démarrage automatique et les raccourcis (changés surtout pour les tests).
+    [ValidateSet('auto', 'en', 'fr')]
+    [string]$Language = 'auto',
+    # Names used for the startup entry and the shortcuts (changed mostly for tests).
     [string]$StartupValueName = 'DellScreenManager',
     [string]$ShortcutName = 'Dell Screen Manager',
-    # Passé automatiquement lors de la relance en mode élevé.
+    # Passed automatically when the script relaunches itself elevated.
     [switch]$Relaunched
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# ---------------------------------------------------------------- Messages
+# English is the source text; $FR holds the French translations, keyed by the English text.
+$Lang = $Language
+if ($Lang -eq 'auto') { $Lang = if ($PSUICulture -like 'fr*') { 'fr' } else { 'en' } }
+
+$FR = @{
+    'Administrator rights are required: the script is relaunching itself elevated (UAC prompt)...' = "Droits administrateur requis : le script se relance en mode élevé (fenêtre UAC)..."
+    'Elevation was refused or is impossible: {0}' = "Élévation refusée ou impossible : {0}"
+    '    stopping the running program' = "    arrêt du programme en cours d'exécution"
+    'Program not found: {0}' = "Programme introuvable : {0}"
+    'No {0} next to the script and no source code here. Copy the exe next to install.ps1, or give it with -ExePath.' = "Aucun {0} à côté du script et pas de code source ici. Copiez l'exe à côté de install.ps1, ou indiquez-le avec -ExePath."
+    'Go was not found. Install it (winget install GoLang.Go) or rerun with -InstallGo, or provide a compiled exe with -ExePath.' = "Go est introuvable. Installez-le (winget install GoLang.Go) ou relancez avec -InstallGo, ou fournissez un exe déjà compilé avec -ExePath."
+    'Installing Go (winget)' = "Installation de Go (winget)"
+    'winget was not found: install Go manually (https://go.dev/dl/).' = "winget est introuvable : installez Go manuellement (https://go.dev/dl/)."
+    'Go is installed but cannot be found: reopen PowerShell and rerun the script.' = "Go est installé mais introuvable : rouvrez PowerShell et relancez le script."
+    'Building with {0}' = "Compilation avec {0}"
+    'The build failed.' = "La compilation a échoué."
+    'Installing into {0}' = "Installation dans {0}"
+    'Icon not generated: the shortcut will use the default icon.' = "Icône non générée : le raccourci aura l'icône par défaut."
+    'Shortcuts' = "Raccourcis"
+    'Switch the mode, input and USB KVM of the Dell monitor' = "Changer le mode, l'entrée et le KVM USB de l'écran Dell"
+    'Start with Windows' = "Démarrage automatique"
+    'Installation complete.' = "Installation terminée."
+    '    program: {0}' = "    programme : {0}"
+    '    configuration: %APPDATA%\DellScreenManager (created on first launch)' = "    configuration : %APPDATA%\DellScreenManager (créée au premier lancement)"
+    '    To reuse the modes of another computer, copy its config.json there.' = "    Pour reprendre les modes d'un autre ordinateur, copiez son config.json à cet endroit."
+    '    starting the program (window + tray icon)' = "    lancement du programme (fenêtre + icône dans la zone de notification)"
+    '    Start {0} from {1} (without administrator rights).' = "    Lancez {0} depuis {1} (sans droits administrateur)."
+    'Uninstalling' = "Désinstallation"
+    'The folder {0} contains other files: it was not deleted.' = "Le dossier {0} contient d'autres fichiers : il n'a pas été supprimé."
+    '    configuration and log deleted' = "    configuration et journal supprimés"
+    '    configuration kept (%APPDATA%\DellScreenManager); use -RemoveConfig to delete it' = "    configuration conservée (%APPDATA%\DellScreenManager) ; -RemoveConfig pour la supprimer"
+    'Uninstallation complete.' = "Désinstallation terminée."
+    'ERROR: {0}' = "ERREUR : {0}"
+    'Press Enter to close this window' = "Appuyez sur Entrée pour fermer cette fenêtre"
+}
+
+# T returns the message in the current language; {0}, {1}... are filled from $Values.
+function T([string]$Msg, [object[]]$Values = @()) {
+    $s = $Msg
+    if ($Lang -eq 'fr' -and $FR.ContainsKey($Msg)) { $s = $FR[$Msg] }
+    if ($Values.Count -gt 0) { $s = $s -f $Values }
+    return $s
+}
+
 $ExeName = 'dell-screen-manager.exe'
 $RunKeyPath = 'Software\Microsoft\Windows\CurrentVersion\Run'
-$AppFiles = @($ExeName, 'dell-screen-manager.ico', 'config.example.json', 'LICENSE', 'README.md')
+$AppFiles = @($ExeName, 'dell-screen-manager.ico', 'config.example.json', 'LICENSE', 'README.md', 'README.fr.md')
 
 function Write-Step([string]$Text) { Write-Host "==> $Text" -ForegroundColor Cyan }
 
@@ -88,9 +140,9 @@ function Test-Admin {
     ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-# ---------------------------------------------------------------- Élévation
+# ---------------------------------------------------------------- Elevation
 if (-not (Test-Admin)) {
-    Write-Host 'Droits administrateur requis : le script se relance en mode élevé (fenêtre UAC)...'
+    Write-Host (T 'Administrator rights are required: the script is relaunching itself elevated (UAC prompt)...')
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $PSCommandPath), '-Relaunched')
     foreach ($kv in $PSBoundParameters.GetEnumerator()) {
         if ($kv.Value -is [System.Management.Automation.SwitchParameter]) {
@@ -103,19 +155,19 @@ if (-not (Test-Admin)) {
     try {
         $p = Start-Process -FilePath powershell.exe -Verb RunAs -ArgumentList $argList -Wait -PassThru
     } catch {
-        Write-Host "Élévation refusée ou impossible : $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host (T 'Elevation was refused or is impossible: {0}' @($_.Exception.Message)) -ForegroundColor Red
         exit 1
     }
     exit $p.ExitCode
 }
 
-# ---------------------------------------------------------------- Outils
+# ---------------------------------------------------------------- Helpers
 function Get-RunKey([string]$Hive) { '{0}:\{1}' -f $Hive, $RunKeyPath }
 
 function Stop-App {
     $procs = Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($ExeName)) -ErrorAction SilentlyContinue
     if ($procs) {
-        Write-Host '    arrêt du programme en cours d''exécution'
+        Write-Host (T '    stopping the running program')
         $procs | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
     }
@@ -134,7 +186,7 @@ function Find-Go {
 
 function Resolve-Exe {
     if ($ExePath) {
-        if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) { throw "Programme introuvable : $ExePath" }
+        if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) { throw (T 'Program not found: {0}' @($ExePath)) }
         return (Resolve-Path -LiteralPath $ExePath).Path
     }
     if (-not $Build) {
@@ -143,28 +195,28 @@ function Resolve-Exe {
         }
     }
     if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'go.mod'))) {
-        throw "Aucun $ExeName à côté du script et pas de code source ici. Copiez l'exe à côté de install.ps1, ou indiquez-le avec -ExePath."
+        throw (T 'No {0} next to the script and no source code here. Copy the exe next to install.ps1, or give it with -ExePath.' @($ExeName))
     }
 
     $go = Find-Go
     if (-not $go) {
         if (-not $InstallGo) {
-            throw "Go est introuvable. Installez-le (winget install GoLang.Go) ou relancez avec -InstallGo, ou fournissez un exe déjà compilé avec -ExePath."
+            throw (T 'Go was not found. Install it (winget install GoLang.Go) or rerun with -InstallGo, or provide a compiled exe with -ExePath.')
         }
-        Write-Step 'Installation de Go (winget)'
-        if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) { throw 'winget est introuvable : installez Go manuellement (https://go.dev/dl/).' }
+        Write-Step (T 'Installing Go (winget)')
+        if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) { throw (T 'winget was not found: install Go manually (https://go.dev/dl/).') }
         winget install --id GoLang.Go --exact --silent --accept-package-agreements --accept-source-agreements
         $go = Find-Go
-        if (-not $go) { throw 'Go est installé mais introuvable : rouvrez PowerShell et relancez le script.' }
+        if (-not $go) { throw (T 'Go is installed but cannot be found: reopen PowerShell and rerun the script.') }
     }
 
-    Write-Step "Compilation avec $go"
+    Write-Step (T 'Building with {0}' @($go))
     $out = Join-Path $PSScriptRoot "dist\$ExeName"
     New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null
     Push-Location $PSScriptRoot
     try {
         & $go build -trimpath -ldflags '-H=windowsgui -s -w' -o $out .
-        if ($LASTEXITCODE -ne 0) { throw 'La compilation a échoué.' }
+        if ($LASTEXITCODE -ne 0) { throw (T 'The build failed.') }
     } finally {
         Pop-Location
     }
@@ -177,39 +229,39 @@ function Get-ShortcutFolders {
     return $folders
 }
 
-# ---------------------------------------------------------------- Installation
+# ---------------------------------------------------------------- Install
 function Invoke-Install {
     $src = Resolve-Exe
-    Write-Step "Installation dans $InstallDir"
+    Write-Step (T 'Installing into {0}' @($InstallDir))
     Stop-App
 
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     $dst = Join-Path $InstallDir $ExeName
     Copy-Item -LiteralPath $src -Destination $dst -Force
     Unblock-File -LiteralPath $dst -ErrorAction SilentlyContinue
-    foreach ($f in 'config.example.json', 'LICENSE', 'README.md') {
+    foreach ($f in 'config.example.json', 'LICENSE', 'README.md', 'README.fr.md') {
         $p = Join-Path $PSScriptRoot $f
         if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $InstallDir -Force }
     }
 
-    # Le programme sait écrire sa propre icône : on s'en sert pour le raccourci.
+    # The program can write its own icon: it is used for the shortcut.
     $ico = Join-Path $InstallDir 'dell-screen-manager.ico'
     $proc = Start-Process -FilePath $dst -ArgumentList @('icon', ('"{0}"' -f $ico)) -Wait -PassThru -WindowStyle Hidden
     if ($proc.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $ico)) {
-        Write-Warning "Icône non générée : le raccourci aura l'icône par défaut."
+        Write-Warning (T 'Icon not generated: the shortcut will use the default icon.')
         $ico = $null
     }
 
     $lnkMain = $null
     if (-not $NoShortcut) {
-        Write-Step 'Raccourcis'
+        Write-Step (T 'Shortcuts')
         $shell = New-Object -ComObject WScript.Shell
         foreach ($dir in Get-ShortcutFolders) {
             $lnk = Join-Path $dir "$ShortcutName.lnk"
             $s = $shell.CreateShortcut($lnk)
             $s.TargetPath = $dst
             $s.WorkingDirectory = $InstallDir
-            $s.Description = 'Changer le mode, l''entrée et le KVM USB de l''écran Dell'
+            $s.Description = T 'Switch the mode, input and USB KVM of the Dell monitor'
             if ($ico) { $s.IconLocation = "$ico,0" }
             $s.Save()
             Write-Host "    $lnk"
@@ -218,7 +270,7 @@ function Invoke-Install {
     }
 
     if (-not $NoStartup) {
-        Write-Step 'Démarrage automatique'
+        Write-Step (T 'Start with Windows')
         $hive = if ($AllUsers) { 'HKLM' } else { 'HKCU' }
         $key = Get-RunKey $hive
         if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
@@ -227,25 +279,25 @@ function Invoke-Install {
     }
 
     Write-Host ''
-    Write-Host 'Installation terminée.' -ForegroundColor Green
-    Write-Host "    programme : $dst"
-    Write-Host '    configuration : %APPDATA%\DellScreenManager (créée au premier lancement)'
-    Write-Host '    Pour reprendre les modes d''un autre ordinateur, copiez son config.json à cet endroit.'
+    Write-Host (T 'Installation complete.') -ForegroundColor Green
+    Write-Host (T '    program: {0}' @($dst))
+    Write-Host (T '    configuration: %APPDATA%\DellScreenManager (created on first launch)')
+    Write-Host (T '    To reuse the modes of another computer, copy its config.json there.')
 
     if (-not $NoLaunch) {
         if ($lnkMain) {
-            # Lancé via l'explorateur : le programme tourne avec les droits normaux, pas élevés.
+            # Started through Explorer: the program runs with normal rights, not elevated.
             Start-Process -FilePath explorer.exe -ArgumentList ('"{0}"' -f $lnkMain)
-            Write-Host '    lancement du programme (fenêtre + icône dans la zone de notification)'
+            Write-Host (T '    starting the program (window + tray icon)')
         } else {
-            Write-Host "    Lancez $ExeName depuis $InstallDir (sans droits administrateur)."
+            Write-Host (T '    Start {0} from {1} (without administrator rights).' @($ExeName, $InstallDir))
         }
     }
 }
 
-# ---------------------------------------------------------------- Désinstallation
+# ---------------------------------------------------------------- Uninstall
 function Invoke-Uninstall {
-    Write-Step 'Désinstallation'
+    Write-Step (T 'Uninstalling')
     Stop-App
 
     foreach ($hive in 'HKCU', 'HKLM') {
@@ -258,7 +310,7 @@ function Invoke-Uninstall {
         Remove-Item -LiteralPath (Join-Path $dir "$ShortcutName.lnk") -Force -ErrorAction SilentlyContinue
     }
 
-    # Seuls les fichiers installés par ce script sont supprimés, jamais le dossier à l'aveugle.
+    # Only the files installed by this script are removed, never the whole folder blindly.
     if (Test-Path -LiteralPath $InstallDir) {
         foreach ($f in $AppFiles) {
             Remove-Item -LiteralPath (Join-Path $InstallDir $f) -Force -ErrorAction SilentlyContinue
@@ -266,32 +318,32 @@ function Invoke-Uninstall {
         if (-not (Get-ChildItem -LiteralPath $InstallDir -Force)) {
             Remove-Item -LiteralPath $InstallDir -Force
         } else {
-            Write-Warning "Le dossier $InstallDir contient d'autres fichiers : il n'a pas été supprimé."
+            Write-Warning (T 'The folder {0} contains other files: it was not deleted.' @($InstallDir))
         }
     }
 
     if ($RemoveConfig) {
         $cfg = Join-Path $env:APPDATA 'DellScreenManager'
         if (Test-Path -LiteralPath $cfg) { Remove-Item -LiteralPath $cfg -Recurse -Force }
-        Write-Host '    configuration et journal supprimés'
+        Write-Host (T '    configuration and log deleted')
     } else {
-        Write-Host '    configuration conservée (%APPDATA%\DellScreenManager) ; -RemoveConfig pour la supprimer'
+        Write-Host (T '    configuration kept (%APPDATA%\DellScreenManager); use -RemoveConfig to delete it')
     }
     Write-Host ''
-    Write-Host 'Désinstallation terminée.' -ForegroundColor Green
+    Write-Host (T 'Uninstallation complete.') -ForegroundColor Green
 }
 
-# ---------------------------------------------------------------- Programme principal
+# ---------------------------------------------------------------- Main
 $exitCode = 0
 try {
     if ($Uninstall) { Invoke-Uninstall } else { Invoke-Install }
 } catch {
     Write-Host ''
-    Write-Host "ERREUR : $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host (T 'ERROR: {0}' @($_.Exception.Message)) -ForegroundColor Red
     $exitCode = 1
 }
 if ($Relaunched -and -not $NoPause) {
     Write-Host ''
-    [void](Read-Host 'Appuyez sur Entrée pour fermer cette fenêtre')
+    [void](Read-Host (T 'Press Enter to close this window'))
 }
 exit $exitCode

@@ -20,12 +20,22 @@ const (
 )
 
 var (
-	kernel32          = syscall.NewLazyDLL("kernel32.dll")
-	procCreateMutexW  = kernel32.NewProc("CreateMutexW")
-	procAttachConsole = kernel32.NewProc("AttachConsole")
+	kernel32                 = syscall.NewLazyDLL("kernel32.dll")
+	procCreateMutexW         = kernel32.NewProc("CreateMutexW")
+	procAttachConsole        = kernel32.NewProc("AttachConsole")
+	procGetUserDefaultUILang = kernel32.NewProc("GetUserDefaultUILanguage")
 )
 
-// acquireSingleInstance renvoie false si une autre instance tourne déjà.
+// systemLang returns "fr" if the Windows display language is French, "en" otherwise.
+func systemLang() string {
+	id, _, _ := procGetUserDefaultUILang.Call()
+	if id&0x3FF == 0x0C { // primary language identifier of French
+		return "fr"
+	}
+	return "en"
+}
+
+// acquireSingleInstance returns false if another instance is already running.
 func acquireSingleInstance() bool {
 	name, _ := syscall.UTF16PtrFromString("Local\\DellScreenManager")
 	h, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(name)))
@@ -33,9 +43,9 @@ func acquireSingleInstance() bool {
 	return err != syscall.Errno(183) // ERROR_ALREADY_EXISTS
 }
 
-// attachConsole rattache la sortie texte au terminal parent (l'exe est en sous-système fenêtre).
+// attachConsole connects the text output to the parent terminal (the exe uses the Windows GUI subsystem).
 func attachConsole() {
-	// Sortie déjà redirigée (fichier, tube) : on la garde telle quelle.
+	// Output already redirected (file, pipe): keep it as it is.
 	if h, err := syscall.GetStdHandle(syscall.STD_OUTPUT_HANDLE); err == nil && h != 0 && h != syscall.InvalidHandle {
 		return
 	}
@@ -48,8 +58,8 @@ func attachConsole() {
 	}
 }
 
-// redirectStderr envoie aussi les plantages du runtime Go (qui écrivent directement sur la
-// poignée d'erreur standard) dans le journal.
+// redirectStderr also sends Go runtime crashes (which write straight to the standard error handle)
+// to the log file.
 func redirectStderr(f *os.File) {
 	if f == nil {
 		return
@@ -58,9 +68,8 @@ func redirectStderr(f *os.File) {
 	os.Stderr = f
 }
 
-// pinTrayIcon demande à Windows 11 d'afficher l'icône en permanence dans la zone de
-// notification (sinon elle se range sous la flèche « ^ »). Renvoie false tant que
-// Windows n'a pas encore enregistré l'icône.
+// pinTrayIcon asks Windows 11 to always show the icon in the notification area (otherwise it goes
+// under the "^" arrow). It returns false until Windows has registered the icon.
 func pinTrayIcon() bool {
 	exe, err := os.Executable()
 	if err != nil {
@@ -118,7 +127,7 @@ func setAutostart(on bool) error {
 	return k.SetStringValue(runValueName, `"`+exe+`" --background`)
 }
 
-// openURL ouvre l'interface dans une fenêtre d'application Edge/Chrome, sinon dans le navigateur par défaut.
+// openURL opens the UI in an Edge/Chrome application window, or in the default browser.
 func openURL(url string) {
 	candidates := []string{
 		filepath.Join(os.Getenv("ProgramFiles(x86)"), `Microsoft\Edge\Application\msedge.exe`),

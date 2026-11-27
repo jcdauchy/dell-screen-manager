@@ -8,42 +8,54 @@ import (
 	"time"
 )
 
-// Status décrit l'opération en cours ou la dernière terminée (interrogé par l'interface).
+// Status describes the running operation or the last finished one (polled by the UI).
 type Status struct {
 	Running bool   `json:"running"`
 	Mode    string `json:"mode"`
 	Step    int    `json:"step"`
 	Total   int    `json:"total"`
-	Detail  string `json:"detail"` // précision affichée pendant l'opération (ex. compte à rebours)
+	Detail  string `json:"detail"` // extra text shown while running (e.g. a countdown)
 	Message string `json:"message"`
 	Error   string `json:"error"`
-	Seq     int    `json:"seq"` // augmente à chaque opération terminée
+	Seq     int    `json:"seq"` // increases each time an operation finishes
 }
 
-// monitorCodes sont les commandes affichées dans l'en-tête de l'interface.
+// monitorCodes are the VCP commands shown in the header of the UI.
 var monitorCodes = []byte{0x60, 0xE9, 0xE7}
 
-var errBusy = errors.New("une opération est déjà en cours")
+// busyErr means another DDC/CI operation is running. Its message is translated when displayed.
+type busyErr struct{}
+
+func (busyErr) Error() string { return T("an operation is already in progress") }
+
+func busyError() error { return busyErr{} }
+
+func isBusy(err error) bool {
+	var b busyErr
+	return errors.As(err, &b)
+}
 
 type App struct {
 	mu     sync.Mutex
 	cfg    Config
 	status Status
-	opMu   sync.Mutex // une seule opération DDC/CI à la fois
+	opMu   sync.Mutex // one DDC/CI operation at a time
 
 	capMu sync.Mutex
-	caps  *Capabilities // lues une fois sur l'écran, puis conservées
+	caps  *capData // read once from the monitor, then kept
 
 	port  int
 	token string
 
-	onModesChanged func() // appelé après changement de configuration (menu de la zone de notification)
+	onModesChanged func() // called after the configuration or language changed (refreshes the tray menu)
 	onStatus       func(string)
 	quit           func()
 }
 
 func NewApp() *App {
-	return &App{cfg: loadConfig()}
+	a := &App{cfg: loadConfig()}
+	setLang(resolveLang(a.cfg.Language))
+	return a
 }
 
 func (a *App) Config() Config {
@@ -74,18 +86,18 @@ func (a *App) setStatus(f func(s *Status)) {
 func statusText(s Status) string {
 	switch {
 	case s.Running && s.Detail != "":
-		return fmt.Sprintf("%s : %s", s.Mode, s.Detail)
+		return fmt.Sprintf("%s: %s", s.Mode, s.Detail)
 	case s.Running:
-		return fmt.Sprintf("%s : étape %d/%d", s.Mode, s.Step, s.Total)
+		return T("%s: step %d/%d", s.Mode, s.Step, s.Total)
 	case s.Error != "":
-		return "Erreur : " + s.Error
+		return T("Error: %s", s.Error)
 	case s.Message != "":
 		return s.Message
 	}
 	return "Dell Screen Manager"
 }
 
-// finish enregistre la fin d'une opération.
+// finish records the end of an operation.
 func (a *App) finish(okMessage string, err error) {
 	a.setStatus(func(s *Status) {
 		s.Running, s.Detail = false, ""
@@ -98,35 +110,35 @@ func (a *App) finish(okMessage string, err error) {
 	})
 }
 
-// Apply lance un mode en arrière-plan. Renvoie une erreur si le mode est incomplet
-// ou si une autre opération est en cours.
+// Apply starts a mode in the background. It fails if the mode is incomplete or if another
+// operation is running.
 func (a *App) Apply(key string) error {
 	cfg := a.Config()
 	mode, ok := cfg.findMode(key)
 	if !ok {
-		return fmt.Errorf("mode %q introuvable", key)
+		return Errf("mode %q not found", key)
 	}
 	steps, err := cfg.resolve(mode)
 	if err != nil {
 		return err
 	}
 	if !a.opMu.TryLock() {
-		return errBusy
+		return busyError()
 	}
 	go func() {
 		defer a.opMu.Unlock()
 		err := a.runSteps(cfg.MonitorIndex, mode.Name, steps)
-		a.finish(mode.Name+" : terminé", err)
+		a.finish(T("%s: done", mode.Name), err)
 	}()
 	return nil
 }
 
-// RunSync exécute un mode et attend la fin (ligne de commande).
+// RunSync runs a mode and waits for it to finish (command line).
 func (a *App) RunSync(key string) error {
 	cfg := a.Config()
 	mode, ok := cfg.findMode(key)
 	if !ok {
-		return fmt.Errorf("mode %q introuvable", key)
+		return Errf("mode %q not found", key)
 	}
 	steps, err := cfg.resolve(mode)
 	if err != nil {
@@ -145,16 +157,16 @@ func (a *App) runSteps(monitor int, name string, steps []Step) error {
 		if err != nil {
 			return err
 		}
-		logf("mode %q étape %d/%d : %s=%d (vérification : %v)", name, i+1, len(steps), st.VCP, st.Value, st.Verify)
+		logf("mode %q step %d/%d: %s=%d (verify: %v)", name, i+1, len(steps), st.VCP, st.Value, st.Verify)
 		if err := writeStep(monitor, code, st); err != nil {
-			logf("  échec : %v", err)
-			return fmt.Errorf("étape %d (%s=%d) : %w", i+1, st.VCP, st.Value, err)
+			logf("  failed: %v", err)
+			return Errf("step %d (%s=%d): %w", i+1, st.VCP, st.Value, err)
 		}
 		if st.DelayMs > 0 && i < len(steps)-1 {
 			time.Sleep(time.Duration(st.DelayMs) * time.Millisecond)
 		}
 	}
-	logf("mode %q terminé", name)
+	logf("mode %q done", name)
 	return nil
 }
 
@@ -163,8 +175,8 @@ const (
 	verifySettle = 1500 * time.Millisecond
 )
 
-// sameValue compare la valeur lue à celle demandée. Pour l'entrée vidéo (60), l'octet haut
-// de la valeur lue n'est pas significatif.
+// sameValue compares the value read back with the requested one. For the video input (60) the high
+// byte of the value read is not significant.
 func sameValue(code byte, got, want uint32) bool {
 	if code == 0x60 {
 		return got&0xFF == want&0xFF
@@ -172,7 +184,7 @@ func sameValue(code byte, got, want uint32) bool {
 	return got == want
 }
 
-// writeStep écrit une valeur et, si demandé, la relit jusqu'à ce que l'écran l'ait prise.
+// writeStep writes a value and, if requested, reads it back until the monitor has taken it.
 func writeStep(monitor int, code byte, st Step) error {
 	if err := WriteVCP(monitor, code, st.Value); err != nil {
 		return err
@@ -183,42 +195,42 @@ func writeStep(monitor int, code byte, st Step) error {
 	for try := 1; try <= verifyTries; try++ {
 		time.Sleep(verifySettle)
 		got, err := ReadVCP(monitor, code)
-		logf("  relecture %d/%d : %d (attendu %d) %v", try, verifyTries, got, st.Value, err)
+		logf("  read-back %d/%d: %d (expected %d) %v", try, verifyTries, got, st.Value, err)
 		if err == nil && sameValue(code, got, st.Value) {
 			return nil
 		}
 		if try < verifyTries {
-			logf("  réécriture")
+			logf("  rewriting")
 			if werr := WriteVCP(monitor, code, st.Value); werr != nil {
-				logf("  réécriture impossible : %v", werr)
+				logf("  rewrite failed: %v", werr)
 			}
 		}
 	}
-	return fmt.Errorf("l'écran n'a pas pris la valeur %d pour la commande %02X après %d essais", st.Value, code, verifyTries)
+	return Errf("the monitor did not take the value %d for command %02X after %d tries", st.Value, code, verifyTries)
 }
 
-// ---- Tests avec retour automatique (assistant) ----
+// ---- Tests with automatic return (detection assistant) ----
 
 const (
 	probeMinSeconds = 3
 	probeMaxSeconds = 30
 )
 
-// Probe envoie temporairement une entrée vidéo ou un port USB à l'écran, attend, puis rétablit
-// l'état d'origine tout seul. Ainsi, même si l'image ou le clavier disparaissent, tout revient.
-// Pour la vidéo, l'écran passe d'abord en plein écran pour voir l'entrée testée sur toute la dalle.
+// Probe temporarily sends a video input or a USB port to the monitor, waits, then restores the
+// original state by itself, so everything comes back even if the picture or the keyboard vanish.
+// For video, the monitor first goes to full screen so the tested input is visible on the whole panel.
 func (a *App) Probe(kind string, value uint32, seconds int) error {
 	switch kind {
 	case "video":
 		if value > 255 {
-			return fmt.Errorf("entrée vidéo hors limites : %d", value)
+			return Errf("video input out of range: %d", value)
 		}
 	case "usb":
 		if value > 65535 {
-			return fmt.Errorf("valeur USB hors limites : %d", value)
+			return Errf("USB value out of range: %d", value)
 		}
 	default:
-		return fmt.Errorf("type de test inconnu : %q", kind)
+		return Errf("unknown test type: %q", kind)
 	}
 	if seconds < probeMinSeconds {
 		seconds = probeMinSeconds
@@ -228,19 +240,19 @@ func (a *App) Probe(kind string, value uint32, seconds int) error {
 	}
 	idx := a.Config().MonitorIndex
 	if !a.opMu.TryLock() {
-		return errBusy
+		return busyError()
 	}
-	name := fmt.Sprintf("Test de l'entrée vidéo %d", value)
+	name := T("Testing video input %d", value)
 	if kind == "usb" {
-		name = fmt.Sprintf("Test du port USB %d", value)
+		name = T("Testing USB port %d", value)
 	}
-	// Posé avant de rendre la main : l'interface interroge l'état juste après.
+	// Set before returning: the UI polls the status right after this call.
 	a.setStatus(func(s *Status) {
-		*s = Status{Running: true, Mode: name, Total: seconds, Detail: "préparation…", Seq: s.Seq}
+		*s = Status{Running: true, Mode: name, Total: seconds, Detail: T("preparing…"), Seq: s.Seq}
 	})
 	go func() {
 		defer a.opMu.Unlock()
-		logf("%s pendant %d s", name, seconds)
+		logf("%s for %d s", name, seconds)
 		var err error
 		if kind == "video" {
 			err = a.probeVideo(idx, value, seconds)
@@ -248,34 +260,34 @@ func (a *App) Probe(kind string, value uint32, seconds int) error {
 			err = a.probeUSB(idx, value, seconds)
 		}
 		if err != nil {
-			logf("%s : échec : %v", name, err)
+			logf("%s: failed: %v", name, err)
 		}
-		a.finish(name+" : terminé, état d'origine rétabli", err)
+		a.finish(T("%s: done, original state restored", name), err)
 	}()
 	return nil
 }
 
-// hold attend en mettant à jour le compte à rebours affiché.
+// hold waits while updating the countdown shown to the user.
 func (a *App) hold(seconds int) {
 	for i := 1; i <= seconds; i++ {
 		time.Sleep(time.Second)
 		left := seconds - i
 		a.setStatus(func(s *Status) {
 			s.Step = i
-			s.Detail = fmt.Sprintf("retour automatique dans %d s", left)
+			s.Detail = T("automatic return in %d s", left)
 		})
 	}
-	a.setStatus(func(s *Status) { s.Detail = "rétablissement de l'état d'origine…" })
+	a.setStatus(func(s *Status) { s.Detail = T("restoring the original state…") })
 }
 
 func (a *App) probeVideo(idx int, value uint32, seconds int) error {
 	origIn, err := ReadVCP(idx, 0x60)
 	if err != nil {
-		return fmt.Errorf("lecture de l'entrée actuelle impossible : %w", err)
+		return Errf("cannot read the current input: %w", err)
 	}
 	origPBP, err := ReadVCP(idx, 0xE9)
 	if err != nil {
-		return fmt.Errorf("lecture du mode actuel impossible : %w", err)
+		return Errf("cannot read the current mode: %w", err)
 	}
 	restore := func() error {
 		e := writeStep(idx, 0x60, Step{VCP: "60", Value: origIn & 0xFF, Verify: true})
@@ -303,7 +315,7 @@ func (a *App) probeVideo(idx int, value uint32, seconds int) error {
 func (a *App) probeUSB(idx int, value uint32, seconds int) error {
 	orig, err := ReadVCP(idx, 0xE7)
 	if err != nil {
-		return fmt.Errorf("lecture du port USB actuel impossible : %w", err)
+		return Errf("cannot read the current USB port: %w", err)
 	}
 	if err := WriteVCP(idx, 0xE7, value); err != nil {
 		_ = WriteVCP(idx, 0xE7, orig)
@@ -313,20 +325,25 @@ func (a *App) probeUSB(idx int, value uint32, seconds int) error {
 	return WriteVCP(idx, 0xE7, orig)
 }
 
-// ---- Capacités de l'écran ----
+// ---- Monitor capabilities ----
 
-// InputOption est une entrée vidéo proposée par l'écran.
+// InputOption is a video input offered by the monitor.
 type InputOption struct {
 	Value uint32 `json:"value"`
 	Label string `json:"label"`
 }
 
-// Capabilities regroupe ce que l'écran annonce pour l'entrée vidéo (60) et le KVM USB (E7).
+// Capabilities is what the monitor announces for the video input (60) and the USB KVM (E7).
 type Capabilities struct {
 	Inputs      []InputOption `json:"inputs"`
 	USB         []uint32      `json:"usb"`
 	FromMonitor bool          `json:"fromMonitor"`
 	Note        string        `json:"note,omitempty"`
+}
+
+// capData is the language-independent part of the capabilities, cached after the first read.
+type capData struct {
+	inputs, usb []uint32
 }
 
 var inputNames = map[uint32]string{
@@ -336,46 +353,48 @@ var inputNames = map[uint32]string{
 
 func inputOption(v uint32) InputOption {
 	if n, ok := inputNames[v]; ok {
-		return InputOption{Value: v, Label: fmt.Sprintf("%s (valeur %d)", n, v)}
+		return InputOption{Value: v, Label: T("%s (value %d)", n, v)}
 	}
-	return InputOption{Value: v, Label: fmt.Sprintf("Entrée %d", v)}
+	return InputOption{Value: v, Label: T("Input %d", v)}
 }
 
-func fallbackCapabilities(note string) Capabilities {
-	c := Capabilities{USB: []uint32{0, 1, 2, 3}, Note: note}
-	for _, v := range []uint32{15, 17, 18, 19, 27} { // valeurs du U4323QE
+// buildCapabilities turns raw values into labelled options, in the current language.
+func buildCapabilities(d capData, fromMonitor bool, note string) Capabilities {
+	c := Capabilities{USB: d.usb, FromMonitor: fromMonitor, Note: note}
+	for _, v := range d.inputs {
 		c.Inputs = append(c.Inputs, inputOption(v))
 	}
 	return c
 }
 
-func capabilitiesFromString(s string) (Capabilities, bool) {
-	vals := capabilityValues(s, 0x60)
-	if len(vals) == 0 {
-		return Capabilities{}, false
-	}
-	sort.Slice(vals, func(i, j int) bool { return vals[i] < vals[j] })
-	c := Capabilities{FromMonitor: true, USB: capabilityValues(s, 0xE7)}
-	for _, v := range vals {
-		c.Inputs = append(c.Inputs, inputOption(v))
-	}
-	sort.Slice(c.USB, func(i, j int) bool { return c.USB[i] < c.USB[j] })
-	return c, true
+// Default lists, observed on a Dell U4323QE, used when the monitor does not announce its own.
+func fallbackCapabilities(note string) Capabilities {
+	return buildCapabilities(capData{inputs: []uint32{15, 17, 18, 19, 27}, usb: []uint32{0, 1, 2, 3}}, false, note)
 }
 
-// Capabilities lit une fois les entrées et ports USB annoncés par l'écran (quelques secondes),
-// puis les conserve. Si l'écran est occupé ou ne répond pas, une liste de repli est renvoyée.
+func capDataFromString(s string) (capData, bool) {
+	inputs := capabilityValues(s, 0x60)
+	if len(inputs) == 0 {
+		return capData{}, false
+	}
+	usb := capabilityValues(s, 0xE7)
+	sort.Slice(inputs, func(i, j int) bool { return inputs[i] < inputs[j] })
+	sort.Slice(usb, func(i, j int) bool { return usb[i] < usb[j] })
+	return capData{inputs: inputs, usb: usb}, true
+}
+
+// Capabilities reads once the inputs and USB ports announced by the monitor (a few seconds), then
+// keeps them. If the monitor is busy or silent, a default list is returned.
 func (a *App) Capabilities() Capabilities {
 	a.capMu.Lock()
-	if a.caps != nil {
-		c := *a.caps
-		a.capMu.Unlock()
-		return c
-	}
+	cached := a.caps
 	a.capMu.Unlock()
+	if cached != nil {
+		return buildCapabilities(*cached, true, "")
+	}
 
 	if !a.opMu.TryLock() {
-		return fallbackCapabilities("écran occupé : liste par défaut")
+		return fallbackCapabilities(T("monitor busy: default list"))
 	}
 	defer a.opMu.Unlock()
 
@@ -392,28 +411,28 @@ func (a *App) Capabilities() Capabilities {
 	select {
 	case r := <-ch:
 		if r.err != nil {
-			logf("capacités illisibles : %v", r.err)
-			return fallbackCapabilities("capacités illisibles : liste par défaut")
+			logf("capabilities unreadable: %v", r.err)
+			return fallbackCapabilities(T("capabilities unreadable: default list"))
 		}
-		c, ok := capabilitiesFromString(r.s)
+		d, ok := capDataFromString(r.s)
 		if !ok {
-			logf("capacités sans entrée vidéo : %q", r.s)
-			return fallbackCapabilities("l'écran n'annonce pas ses entrées : liste par défaut")
+			logf("capabilities without video inputs: %q", r.s)
+			return fallbackCapabilities(T("the monitor does not announce its inputs: default list"))
 		}
 		a.capMu.Lock()
-		a.caps = &c
+		a.caps = &d
 		a.capMu.Unlock()
-		return c
+		return buildCapabilities(d, true, "")
 	case <-time.After(20 * time.Second):
-		logf("lecture des capacités : délai dépassé")
-		return fallbackCapabilities("l'écran ne répond pas : liste par défaut")
+		logf("reading capabilities: timed out")
+		return fallbackCapabilities(T("the monitor does not answer: default list"))
 	}
 }
 
-// ---- Icône de la zone de notification ----
+// ---- Tray icon ----
 
-// pinIconOnce épingle l'icône dans la zone de notification, une seule fois : si l'utilisateur la
-// masque ensuite lui-même, on ne la remet pas.
+// pinIconOnce pins the icon in the notification area, once: if the user hides it afterwards,
+// it is not put back.
 func (a *App) pinIconOnce() {
 	a.mu.Lock()
 	done := a.cfg.IconPinned
@@ -429,30 +448,32 @@ func (a *App) pinIconOnce() {
 			cfg := a.cfg
 			a.mu.Unlock()
 			_ = saveConfig(cfg)
-			logf("icône épinglée dans la zone de notification")
+			logf("tray icon pinned")
 			return
 		}
 	}
-	logf("icône : entrée Windows introuvable, non épinglée")
+	logf("tray icon: no Windows entry found, not pinned")
 }
 
-// ---- État pour l'interface ----
+// ---- State for the UI ----
 
-// ModeView ajoute à un mode les étapes calculées, ou la raison pour laquelle il est incomplet.
+// ModeView adds to a mode its computed steps, or the reason why it is incomplete.
 type ModeView struct {
 	Mode
 	Resolved []Step `json:"resolved"`
 	Problem  string `json:"problem,omitempty"`
 }
 
-// State est l'instantané envoyé à l'interface.
+// State is the snapshot sent to the UI.
 type State struct {
 	Monitors     []string          `json:"monitors"`
 	MonitorIndex int               `json:"monitorIndex"`
-	Values       map[string]int64  `json:"values"` // -1 si illisible
+	Values       map[string]int64  `json:"values"` // -1 if unreadable
 	Computers    []Computer        `json:"computers"`
 	Modes        []ModeView        `json:"modes"`
 	Autostart    bool              `json:"autostart"`
+	Language     string            `json:"language"`     // setting: auto, en or fr
+	LangResolved string            `json:"langResolved"` // language in use: en or fr
 	Status       Status            `json:"status"`
 	HotkeyErrors map[string]string `json:"hotkeyErrors"`
 }
@@ -485,7 +506,7 @@ func (a *App) ReadValues(monitor int) map[string]int64 {
 	return vals
 }
 
-// SetConfig valide, enregistre les raccourcis puis sauvegarde. Les erreurs de raccourci sont renvoyées par mode.
+// SetConfig validates, registers the hotkeys, then saves. Hotkey errors are returned per mode.
 func (a *App) SetConfig(monitor int, computers []Computer, modes []Mode) (map[string]string, error) {
 	comps, err := validateComputers(computers)
 	if err != nil {
@@ -507,4 +528,22 @@ func (a *App) SetConfig(monitor int, computers []Computer, modes []Mode) (map[st
 		a.onModesChanged()
 	}
 	return hkErrs, nil
+}
+
+// SetLanguage changes the language of the UI, the tray menu and the messages ("auto", "en" or "fr").
+func (a *App) SetLanguage(l string) error {
+	switch l {
+	case "auto", "en", "fr":
+	default:
+		return Errf("unknown language %q", l)
+	}
+	a.mu.Lock()
+	a.cfg.Language = l
+	cfg := a.cfg
+	a.mu.Unlock()
+	setLang(resolveLang(l))
+	if a.onModesChanged != nil {
+		a.onModesChanged()
+	}
+	return saveConfig(cfg)
 }

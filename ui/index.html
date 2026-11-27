@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -57,52 +57,219 @@
   .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
   table { border-collapse: collapse; width: 100%; margin: 8px 0; }
   td, th { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .lang { width: auto; min-width: 120px; }
 </style>
 </head>
 <body>
 <main>
   <h1>Dell Screen Manager</h1>
-  <div class="sub" id="monitor">Recherche de l'écran…</div>
+  <div class="sub" id="monitor">Looking for the monitor…</div>
   <div class="bar" id="values"></div>
   <div class="status" id="status"></div>
 
-  <h2>Mes ordinateurs</h2>
+  <h2 data-i18n="My computers">My computers</h2>
   <div id="computers"></div>
   <div class="row">
-    <button id="addComputer">+ Ajouter un ordinateur</button>
-    <button id="wizardBtn">Assistant de détection…</button>
+    <button id="addComputer" data-i18n="+ Add a computer">+ Add a computer</button>
+    <button id="wizardBtn" data-i18n="Detection assistant…">Detection assistant…</button>
   </div>
   <div id="wizard" style="margin-top:10px"></div>
 
-  <h2>Modes</h2>
+  <h2 data-i18n="Modes">Modes</h2>
   <div id="modes"></div>
   <div class="row">
-    <button data-add="full">+ Plein écran</button>
-    <button data-add="usb">+ Clavier/souris</button>
-    <button data-add="pbp">+ Côte à côte</button>
-    <button data-add="custom">+ Mode libre</button>
+    <button data-add="full" data-i18n="+ Full screen">+ Full screen</button>
+    <button data-add="usb" data-i18n="+ Keyboard/mouse">+ Keyboard/mouse</button>
+    <button data-add="pbp" data-i18n="+ Side by side">+ Side by side</button>
+    <button data-add="custom" data-i18n="+ Custom mode">+ Custom mode</button>
   </div>
 
   <div class="foot">
-    <button id="reload">Relire l'écran</button>
-    <button id="save" class="primary">Enregistrer</button>
+    <button id="reload" data-i18n="Re-read the monitor">Re-read the monitor</button>
+    <button id="save" class="primary">Save</button>
   </div>
   <div class="foot">
-    <label class="row"><input type="checkbox" id="autostart"> Lancer au démarrage de Windows</label>
-    <button id="quit" class="danger">Quitter le programme</button>
+    <label class="row"><input type="checkbox" id="autostart"> <span data-i18n="Start with Windows">Start with Windows</span></label>
+    <label class="row"><span data-i18n="Language">Language</span>
+      <select id="lang" class="lang">
+        <option value="auto" data-i18n="Automatic">Automatic</option>
+        <option value="en">English</option>
+        <option value="fr">Français</option>
+      </select>
+    </label>
+    <button id="quit" class="danger" data-i18n="Quit the program">Quit the program</button>
   </div>
-  <div class="hint">Raccourcis : cliquez dans le champ puis appuyez sur la combinaison (au moins Ctrl, Alt ou Maj).
-    Retour arrière pour effacer. Les raccourcis fonctionnent même quand cette fenêtre est fermée.</div>
+  <div class="hint" data-i18n="Shortcuts: click in the field, then press the combination (at least Ctrl, Alt or Shift). Backspace clears it. Shortcuts work even when this window is closed.">Shortcuts: click in the field, then press the combination (at least Ctrl, Alt or Shift). Backspace clears it. Shortcuts work even when this window is closed.</div>
 </main>
 <script>
 "use strict";
+
+/* ---------- localisation ----------
+   Texts are written in English and passed through t(); FR maps them to French. A text with no
+   entry is shown in English. {0}, {1}... are placeholders. A Go test checks that every text used
+   in this file has a French entry. Server messages (status, errors) arrive already translated. */
+const FR = {
+  "Looking for the monitor…": "Recherche de l'écran…",
+  "My computers": "Mes ordinateurs",
+  "+ Add a computer": "+ Ajouter un ordinateur",
+  "Detection assistant…": "Assistant de détection…",
+  "Modes": "Modes",
+  "+ Full screen": "+ Plein écran",
+  "+ Keyboard/mouse": "+ Clavier/souris",
+  "+ Side by side": "+ Côte à côte",
+  "+ Custom mode": "+ Mode libre",
+  "Re-read the monitor": "Relire l'écran",
+  "Save": "Enregistrer",
+  "Save *": "Enregistrer *",
+  "Start with Windows": "Lancer au démarrage de Windows",
+  "Language": "Langue",
+  "Automatic": "Automatique",
+  "Quit the program": "Quitter le programme",
+  "Shortcuts: click in the field, then press the combination (at least Ctrl, Alt or Shift). Backspace clears it. Shortcuts work even when this window is closed.":
+    "Raccourcis : cliquez dans le champ puis appuyez sur la combinaison (au moins Ctrl, Alt ou Maj). Retour arrière pour effacer. Les raccourcis fonctionnent même quand cette fenêtre est fermée.",
+
+  "Reading paused during an operation…": "Lecture suspendue pendant une opération…",
+  "Values unavailable": "Valeurs indisponibles",
+  "Video input (60)": "Entrée vidéo (60)",
+  "PBP mode (E9)": "Mode PBP (E9)",
+  "USB / KVM (E7)": "USB / KVM (E7)",
+  "Monitor #{0}: {1} ({2} detected)": "Écran n°{0} : {1} ({2} détecté(s))",
+  "not found": "introuvable",
+  "No DDC/CI-capable monitor detected": "Aucun écran compatible DDC/CI détecté",
+  "{0}: step {1}/{2}…": "{0} : étape {1}/{2}…",
+  "{0}: {1}…": "{0} : {1}…",
+  "Error: {0}": "Erreur : {0}",
+  "{0}: starting…": "{0} : démarrage…",
+  "Test in progress…": "Test en cours…",
+
+  "— no input —": "— aucune entrée —",
+  "— no port —": "— aucun port —",
+  "Input {0} (custom)": "Entrée {0} (personnalisée)",
+  "USB port, value {0}": "Port USB, valeur {0}",
+  "USB port, value {0} (current)": "Port USB, valeur {0} (actuelle)",
+  "No computers. Add one, or run the assistant.": "Aucun ordinateur. Ajoutez-en un, ou lancez l'assistant.",
+  "Computer name": "Nom de l'ordinateur",
+  "Delete": "Supprimer",
+  "Delete this computer": "Supprimer cet ordinateur",
+  "Video input (port used)": "Entrée vidéo (prise utilisée)",
+  "USB cable (keyboard/mouse)": "Câble USB (clavier/souris)",
+  "Test this input": "Tester cette entrée",
+  "Test this USB port": "Tester ce port USB",
+  "New computer": "Nouvel ordinateur",
+  "“{0}” is used by: {1}.\nChange or delete these modes first.": "« {0} » est utilisé par : {1}.\nChangez ou supprimez ces modes d'abord.",
+  "Delete “{0}”?": "Supprimer « {0} » ?",
+  "The monitor will show input {0} in full screen for 8 seconds, then return to its original state.\nYou should see “{1}”.":
+    "L'écran va afficher l'entrée {0} en plein écran pendant 8 secondes, puis revenir à l'état d'origine.\nVous devriez voir « {1} ».",
+  "The keyboard and mouse plugged into the monitor will move to USB port {0} for 8 seconds, then come back.\nThey should respond on “{1}”. They may disappear from this computer for a moment.":
+    "Le clavier et la souris branchés sur l'écran vont passer sur le port USB {0} pendant 8 secondes, puis revenir.\nIls devraient réagir sur « {1} ». Ils peuvent disparaître de cet ordinateur un instant.",
+
+  "Full screen": "Plein écran",
+  "Keyboard/mouse": "Clavier/souris",
+  "Side by side": "Côte à côte",
+  "Custom mode": "Mode libre",
+  "Choose a computer.": "Choisissez un ordinateur.",
+  "“{0}” has no USB port set.": "« {0} » n'a pas de port USB défini.",
+  "“{0}” has no video input set.": "« {0} » n'a pas d'entrée vidéo définie.",
+  "{0} full screen": "{0} en plein écran",
+  "Keyboard/mouse to {0}": "Clavier/souris vers {0}",
+  "Two PCs side by side": "Deux PC côte à côte",
+  "New mode": "Nouveau mode",
+  "Mode name": "Nom du mode",
+  "No shortcut": "Aucun raccourci",
+  "Press the combination…": "Appuyez sur la combinaison…",
+  "Add Ctrl, Alt or Shift": "Ajoutez Ctrl, Alt ou Maj",
+  "Command": "Commande",
+  "Value": "Valeur",
+  "Pause after (ms)": "Pause après (ms)",
+  "Verify": "Vérifier",
+  "Reads the value back and rewrites it until the monitor has taken it": "Relit la valeur et la réécrit tant que l'écran ne l'a pas prise",
+  "Verify the value": "Vérifier la valeur",
+  "Delete step": "Supprimer l'étape",
+  "+ Step": "+ Étape",
+  "Steps ({0})": "Étapes ({0})",
+  "Computer on the main input (the other half keeps its input)": "Ordinateur sur l'entrée principale (l'autre moitié garde son entrée)",
+  "Keyboard/mouse to": "Clavier/souris vers",
+  "Computer in full screen": "Ordinateur en plein écran",
+  "Computed steps: {0}": "Étapes calculées : {0}",
+  "Apply": "Appliquer",
+  "Delete mode": "Supprimer le mode",
+  "Shortcut not registered: {0}": "Raccourci non enregistré : {0}",
+  "Save this mode first (Save button), then apply it.": "Enregistrez d'abord ce mode (bouton Enregistrer), puis appliquez-le.",
+  "There are unsaved changes. Apply the last saved version of this mode anyway?": "Des modifications ne sont pas enregistrées. Appliquer quand même la dernière version enregistrée de ce mode ?",
+
+  "Detection assistant": "Assistant de détection",
+  "Add at least one computer first (for example “Desktop” and “Laptop”).": "Ajoutez d'abord au moins un ordinateur (par exemple « Desktop » et « Portable »).",
+  "The assistant tries each video input and each USB port for 8 seconds, then restores everything automatically. During a test, watch the monitor (or the keyboard/mouse), then say what you saw once everything is back.":
+    "L'assistant essaie chaque entrée vidéo et chaque port USB pendant 8 secondes, puis rétablit tout automatiquement. Pendant un test, regardez l'écran (ou le clavier/la souris), puis dites ce que vous avez vu une fois le retour effectué.",
+  "The picture may go black for a few seconds. The monitor's keyboard and mouse may leave this computer, but the program brings them back by itself.":
+    "L'image peut devenir noire quelques secondes. Le clavier et la souris de l'écran peuvent quitter cet ordinateur, mais le programme les y ramène tout seul.",
+  "Detect video inputs": "Détecter les entrées vidéo",
+  "Detect USB ports": "Détecter les ports USB",
+  "Which computer are you using right now (the one showing this window)?": "Quel ordinateur utilisez-vous en ce moment (celui qui affiche cette fenêtre) ?",
+  "Note: {0}.": "Remarque : {0}.",
+  "Start": "Commencer",
+  "Cancel": "Annuler",
+  "Nothing to test: tick at least one box.": "Rien à tester : cochez au moins une case.",
+  "USB port with value {0}": "port USB de valeur {0}",
+  "Test {0} of {1}": "Test {0} sur {1}",
+  "Look at the monitor: the input “{0}” is shown in full screen.": "Regardez l'écran : l'entrée « {0} » est affichée en plein écran.",
+  "Try the keyboard and mouse plugged into the monitor: they are sent to the {0}.": "Essayez le clavier et la souris branchés sur l'écran : ils sont envoyés sur le {0}.",
+  "preparing…": "préparation…",
+  "Everything returns automatically to its original state.": "Tout reviendra automatiquement à l'état d'origine.",
+  "Test {0} of {1}: {2}": "Test {0} sur {1} : {2}",
+  "What did you see on the monitor during this test?": "Qu'avez-vous vu à l'écran pendant ce test ?",
+  "Which computer did the keyboard or mouse respond on during this test?": "Sur quel ordinateur le clavier ou la souris ont-ils réagi pendant ce test ?",
+  "Nothing (black screen or “no signal”)": "Rien (écran noir ou « pas de signal »)",
+  "Nowhere (no response)": "Nulle part (aucune réaction)",
+  "Redo this test": "Refaire ce test",
+  "Abandon": "Abandonner",
+  "Result": "Résultat",
+  "Computer": "Ordinateur",
+  "Video input": "Entrée vidéo",
+  "USB": "USB",
+  "not detected (unchanged)": "non détecté (inchangé)",
+  "Input {0}": "Entrée {0}",
+  "“{0}” keeps the monitor's current USB port. If two inputs show the same computer, the first one is kept.":
+    "« {0} » garde le port USB actuel de l'écran. Si deux entrées affichent le même ordinateur, la première est retenue.",
+  "Use these settings": "Utiliser ces réglages",
+  "The test did not complete": "Le test n'a pas abouti",
+  "Skip this test": "Passer ce test",
+  "Retry": "Réessayer",
+  "Settings taken. Click “Save” to keep them.": "Réglages repris. Cliquez sur « Enregistrer » pour les conserver.",
+
+  "Saved.": "Enregistré.",
+  "Saved, but some shortcuts could not be registered.": "Enregistré, mais certains raccourcis n'ont pas pu être pris.",
+  "Save error: {0}": "Erreur de sauvegarde : {0}",
+  "Stop the program? Keyboard shortcuts will stop working.": "Arrêter le programme ? Les raccourcis clavier cesseront de fonctionner.",
+  "Program stopped. You can close this window.": "Programme arrêté. Vous pouvez fermer cette fenêtre."
+};
+
+let LANG = "en";
+let langSetting = "auto";
+const usedKeys = new Set(); // for checking in the browser console: [...usedKeys].filter(k => !(k in FR))
+
+function t(msg, ...args) {
+  usedKeys.add(msg);
+  const s = (LANG === "fr" && FR[msg]) || msg;
+  return s.replace(/\{(\d+)\}/g, (_, i) => (args[i] === undefined ? "" : args[i]));
+}
+
+function applyStaticTexts() {
+  document.documentElement.lang = LANG;
+  document.querySelectorAll("[data-i18n]").forEach(e => { e.textContent = t(e.dataset.i18n); });
+  $("lang").value = langSetting;
+  $("save").textContent = dirty ? t("Save *") : t("Save");
+}
+
+/* ---------- state ---------- */
+
 const token = new URLSearchParams(location.search).get("t") || "";
 const $ = id => document.getElementById(id);
 
 let cfg = { monitorIndex: 0, computers: [], modes: [] };
-let savedIds = new Set();   // modes déjà enregistrés (les autres ne peuvent pas encore être appliqués)
-let live = {};              // valeurs lues sur l'écran
-let caps = null;            // entrées vidéo et ports USB annoncés par l'écran
+let savedIds = new Set();   // modes already saved (the others cannot be applied yet)
+let live = {};              // values read from the monitor
+let caps = null;            // video inputs and USB ports announced by the monitor
 let dirty = false;
 let busy = false;
 let hotkeyErrors = {};
@@ -132,18 +299,18 @@ function h(tag, attrs, ...kids) {
   return e;
 }
 
-function markDirty() { dirty = true; $("save").textContent = "Enregistrer *"; }
-function markClean() { dirty = false; $("save").textContent = "Enregistrer"; }
+function markDirty() { dirty = true; $("save").textContent = t("Save *"); }
+function markClean() { dirty = false; $("save").textContent = t("Save"); }
 
-/* ---------- état de l'écran ---------- */
+/* ---------- monitor state ---------- */
 
 function renderValues() {
   const bar = $("values");
   bar.replaceChildren();
-  if (!live || !Object.keys(live).length) { bar.append(h("span", {}, busy ? "Lecture suspendue pendant une opération…" : "Valeurs indisponibles")); return; }
-  for (const [code, label] of [["60", "Entrée vidéo (60)"], ["E9", "Mode PBP (E9)"], ["E7", "USB / KVM (E7)"]]) {
+  if (!live || !Object.keys(live).length) { bar.append(h("span", {}, busy ? t("Reading paused during an operation…") : t("Values unavailable"))); return; }
+  for (const [code, label] of [["60", t("Video input (60)")], ["E9", t("PBP mode (E9)")], ["E7", t("USB / KVM (E7)")]]) {
     const v = live[code];
-    bar.append(h("span", {}, label + " : ", h("b", {}, v == null || v < 0 ? "?" : String(code === "60" ? (v & 0xff) : v))));
+    bar.append(h("span", {}, label + ": ", h("b", {}, v == null || v < 0 ? "?" : String(code === "60" ? (v & 0xff) : v))));
   }
 }
 
@@ -154,12 +321,12 @@ function setStatus(text, cls) {
 
 function showStatus(s) {
   busy = !!s.running;
-  if (s.running) setStatus(`${s.mode} : ${s.detail || `étape ${s.step}/${s.total}`}…`, "run");
-  else if (s.error) setStatus("Erreur : " + s.error, "err");
+  if (s.running) setStatus(s.detail ? t("{0}: {1}…", s.mode, s.detail) : t("{0}: step {1}/{2}…", s.mode, s.step, s.total), "run");
+  else if (s.error) setStatus(t("Error: {0}", s.error), "err");
   else if (s.message) setStatus(s.message, "ok");
   else setStatus("");
   const w = $("wizStatus");
-  if (w) w.textContent = s.running ? (s.detail || "en cours…") : "";
+  if (w) w.textContent = s.running ? (s.detail || t("preparing…")) : "";
   document.querySelectorAll("button[data-needs-idle]").forEach(b => { b.disabled = busy; });
 }
 
@@ -180,7 +347,7 @@ function startPolling() {
       const s = await api("/api/status");
       showStatus(s);
       if (!s.running) { clearInterval(pollTimer); pollTimer = null; refreshValues(); }
-    } catch (e) { /* le programme s'est peut-être arrêté */ }
+    } catch (e) { /* the program may have stopped */ }
   }, 600);
 }
 
@@ -188,11 +355,11 @@ async function refreshValues() {
   try { const st = await api("/api/state"); live = st.values || {}; renderValues(); } catch (e) {}
 }
 
-/* ---------- ordinateurs ---------- */
+/* ---------- computers ---------- */
 
 function videoOptions(current) {
   const opts = caps ? caps.inputs.map(o => ({ value: o.value, label: o.label })) : [];
-  if (current && !opts.some(o => o.value === current)) opts.push({ value: current, label: `Entrée ${current} (personnalisée)` });
+  if (current && !opts.some(o => o.value === current)) opts.push({ value: current, label: t("Input {0} (custom)", current) });
   return opts;
 }
 
@@ -203,7 +370,7 @@ function usbOptions(current) {
   if (current != null) vals.add(current);
   return [...vals].sort((a, b) => a - b).map(v => ({
     value: v,
-    label: `Port USB, valeur ${v}` + (live && live.E7 === v ? " (actuelle)" : ""),
+    label: live && live.E7 === v ? t("USB port, value {0} (current)", v) : t("USB port, value {0}", v),
   }));
 }
 
@@ -211,34 +378,34 @@ function usedBy(id) { return cfg.modes.filter(m => m.target === id).map(m => m.n
 
 function computerCard(c) {
   const vsel = h("select", { onchange: e => { c.video = parseInt(e.target.value || "0", 10); markDirty(); renderModes(); } },
-    h("option", { value: "" }, "— non définie —"),
+    h("option", { value: "" }, t("— no input —")),
     videoOptions(c.video).map(o => h("option", { value: o.value, selected: o.value === c.video }, o.label)));
   const usel = h("select", { onchange: e => { c.usb = e.target.value === "" ? null : parseInt(e.target.value, 10); markDirty(); renderModes(); } },
-    h("option", { value: "" }, "— non défini —"),
+    h("option", { value: "" }, t("— no port —")),
     usbOptions(c.usb).map(o => h("option", { value: o.value, selected: o.value === c.usb }, o.label)));
   return h("div", { class: "card" },
     h("div", { class: "row" },
-      h("div", { class: "grow" }, h("input", { type: "text", value: c.name, "aria-label": "Nom de l'ordinateur",
+      h("div", { class: "grow" }, h("input", { type: "text", value: c.name, "aria-label": t("Computer name"),
         oninput: e => { c.name = e.target.value; markDirty(); } })),
-      h("button", { class: "danger", title: "Supprimer cet ordinateur", onclick: () => removeComputer(c) }, "Supprimer")),
+      h("button", { class: "danger", title: t("Delete this computer"), onclick: () => removeComputer(c) }, t("Delete"))),
     h("div", { class: "fields" },
-      h("label", { class: "f" }, "Entrée vidéo (prise utilisée)", vsel,
-        h("button", { "data-needs-idle": true, disabled: busy || !c.video, onclick: () => testOne("video", c) }, "Tester cette entrée")),
-      h("label", { class: "f" }, "Câble USB (clavier/souris)", usel,
-        h("button", { "data-needs-idle": true, disabled: busy || c.usb == null, onclick: () => testOne("usb", c) }, "Tester ce port USB"))));
+      h("label", { class: "f" }, t("Video input (port used)"), vsel,
+        h("button", { "data-needs-idle": true, disabled: busy || !c.video, onclick: () => testOne("video", c) }, t("Test this input"))),
+      h("label", { class: "f" }, t("USB cable (keyboard/mouse)"), usel,
+        h("button", { "data-needs-idle": true, disabled: busy || c.usb == null, onclick: () => testOne("usb", c) }, t("Test this USB port")))));
 }
 
 function renderComputers() {
   const root = $("computers");
   root.replaceChildren();
-  if (!cfg.computers.length) root.append(h("div", { class: "muted" }, "Aucun ordinateur. Ajoutez-en un, ou lancez l'assistant."));
+  if (!cfg.computers.length) root.append(h("div", { class: "muted" }, t("No computers. Add one, or run the assistant.")));
   cfg.computers.forEach(c => root.append(computerCard(c)));
 }
 
 function removeComputer(c) {
   const used = usedBy(c.id);
-  if (used.length) { alert(`« ${c.name} » est utilisé par : ${used.join(", ")}.\nChangez ou supprimez ces modes d'abord.`); return; }
-  if (!confirm(`Supprimer « ${c.name} » ?`)) return;
+  if (used.length) { alert(t("“{0}” is used by: {1}.\nChange or delete these modes first.", c.name, used.join(", "))); return; }
+  if (!confirm(t("Delete “{0}”?", c.name))) return;
   cfg.computers = cfg.computers.filter(x => x.id !== c.id);
   markDirty(); render();
 }
@@ -246,32 +413,34 @@ function removeComputer(c) {
 async function testOne(kind, c) {
   const value = kind === "video" ? c.video : c.usb;
   const what = kind === "video"
-    ? `L'écran va afficher l'entrée ${value} en plein écran pendant 8 secondes, puis revenir à l'état d'origine.\nVous devriez voir « ${c.name} ».`
-    : `Le clavier et la souris branchés sur l'écran vont passer sur le port USB ${value} pendant 8 secondes, puis revenir.\nIls devraient réagir sur « ${c.name} ». Ils peuvent disparaître de cet ordinateur un instant.`;
+    ? t("The monitor will show input {0} in full screen for 8 seconds, then return to its original state.\nYou should see “{1}”.", value, c.name)
+    : t("The keyboard and mouse plugged into the monitor will move to USB port {0} for 8 seconds, then come back.\nThey should respond on “{1}”. They may disappear from this computer for a moment.", value, c.name);
   if (!confirm(what)) return;
-  try { await api("/api/probe", { kind, value, seconds: 8 }); setStatus("Test en cours…", "run"); busy = true; startPolling(); }
-  catch (e) { setStatus("Erreur : " + e.message, "err"); }
+  try { await api("/api/probe", { kind, value, seconds: 8 }); setStatus(t("Test in progress…"), "run"); busy = true; startPolling(); }
+  catch (e) { setStatus(t("Error: {0}", e.message), "err"); }
 }
 
 /* ---------- modes ---------- */
 
-const kindLabels = { full: "Plein écran", usb: "Clavier/souris", pbp: "Côte à côte", custom: "Mode libre" };
+function kindLabel(kind) {
+  return { full: t("Full screen"), usb: t("Keyboard/mouse"), pbp: t("Side by side") }[kind] || t("Custom mode");
+}
 
 function resolveJS(m) {
   if (!m.kind || m.kind === "custom") return { steps: m.steps || [] };
   const c = cfg.computers.find(x => x.id === m.target);
-  if (!c) return { problem: "Choisissez un ordinateur." };
-  if (m.kind === "usb") return c.usb == null ? { problem: `« ${c.name} » n'a pas de port USB défini.` } : { steps: [{ vcp: "E7", value: c.usb }] };
-  if (!c.video) return { problem: `« ${c.name} » n'a pas d'entrée vidéo définie.` };
+  if (!c) return { problem: t("Choose a computer.") };
+  if (m.kind === "usb") return c.usb == null ? { problem: t("“{0}” has no USB port set.", c.name) } : { steps: [{ vcp: "E7", value: c.usb }] };
+  if (!c.video) return { problem: t("“{0}” has no video input set.", c.name) };
   return { steps: [{ vcp: "60", value: c.video }, { vcp: "E9", value: m.kind === "pbp" ? 36 : 0 }] };
 }
 
 function autoName(kind, targetId) {
   const c = cfg.computers.find(x => x.id === targetId);
   const n = c ? c.name : "…";
-  if (kind === "full") return `${n} en plein écran`;
-  if (kind === "usb") return `Clavier/souris vers ${n}`;
-  return "Deux PC côte à côte";
+  if (kind === "full") return t("{0} full screen", n);
+  if (kind === "usb") return t("Keyboard/mouse to {0}", n);
+  return t("Two PCs side by side");
 }
 
 function keyName(ev) {
@@ -286,9 +455,9 @@ function keyName(ev) {
 }
 
 function hotkeyField(m) {
-  const hk = h("input", { type: "text", class: "hk", readonly: true, value: m.hotkey || "", placeholder: "Aucun raccourci" });
-  hk.addEventListener("focus", () => { hk.classList.add("rec"); hk.value = ""; hk.placeholder = "Appuyez sur la combinaison…"; });
-  hk.addEventListener("blur", () => { hk.classList.remove("rec"); hk.value = m.hotkey || ""; hk.placeholder = "Aucun raccourci"; });
+  const hk = h("input", { type: "text", class: "hk", readonly: true, value: m.hotkey || "", placeholder: t("No shortcut") });
+  hk.addEventListener("focus", () => { hk.classList.add("rec"); hk.value = ""; hk.placeholder = t("Press the combination…"); });
+  hk.addEventListener("blur", () => { hk.classList.remove("rec"); hk.value = m.hotkey || ""; hk.placeholder = t("No shortcut"); });
   hk.addEventListener("keydown", ev => {
     ev.preventDefault();
     if (ev.key === "Tab") return;
@@ -297,7 +466,7 @@ function hotkeyField(m) {
     const key = keyName(ev);
     if (!key) return;
     const mods = [ev.ctrlKey && "Ctrl", ev.altKey && "Alt", ev.shiftKey && "Shift", ev.metaKey && "Win"].filter(Boolean);
-    if (!mods.length) { hk.placeholder = "Ajoutez Ctrl, Alt ou Maj"; return; }
+    if (!mods.length) { hk.placeholder = t("Add Ctrl, Alt or Shift"); return; }
     m.hotkey = [...mods, key].join("+"); markDirty(); delete hotkeyErrors[m.id]; hk.blur(); renderModes();
   });
   return hk;
@@ -305,26 +474,26 @@ function hotkeyField(m) {
 
 function stepsEditor(m) {
   const box = h("div", { class: "steps" },
-    h("div", { class: "h" }, "Commande"), h("div", { class: "h" }, "Valeur"), h("div", { class: "h" }, "Pause après (ms)"),
-    h("div", { class: "h", title: "Relit la valeur et la réécrit tant que l'écran ne l'a pas prise" }, "Vérifier"), h("div"));
+    h("div", { class: "h" }, t("Command")), h("div", { class: "h" }, t("Value")), h("div", { class: "h" }, t("Pause after (ms)")),
+    h("div", { class: "h", title: t("Reads the value back and rewrites it until the monitor has taken it") }, t("Verify")), h("div"));
   m.steps.forEach((s, j) => {
     box.append(
       h("input", { type: "text", value: s.vcp, oninput: e => { s.vcp = e.target.value; markDirty(); } }),
       h("input", { type: "number", min: 0, value: s.value, oninput: e => { s.value = parseInt(e.target.value || "0", 10); markDirty(); } }),
       h("input", { type: "number", min: 0, max: 60000, step: 500, value: s.delayMs || 0, oninput: e => { s.delayMs = parseInt(e.target.value || "0", 10); markDirty(); } }),
-      h("input", { type: "checkbox", checked: !!s.verify, "aria-label": "Vérifier la valeur", onchange: e => { s.verify = e.target.checked; markDirty(); } }),
-      h("button", { title: "Supprimer l'étape", onclick: () => { m.steps.splice(j, 1); markDirty(); renderModes(); } }, "×"));
+      h("input", { type: "checkbox", checked: !!s.verify, "aria-label": t("Verify the value"), onchange: e => { s.verify = e.target.checked; markDirty(); } }),
+      h("button", { title: t("Delete step"), onclick: () => { m.steps.splice(j, 1); markDirty(); renderModes(); } }, "×"));
   });
   return h("div", {}, box,
     h("div", { class: "row", style: "margin-top:8px" },
-      h("button", { onclick: () => { m.steps.push({ vcp: "60", value: 0, delayMs: 0, verify: false }); markDirty(); renderModes(); } }, "+ Étape")));
+      h("button", { onclick: () => { m.steps.push({ vcp: "60", value: 0, delayMs: 0, verify: false }); markDirty(); renderModes(); } }, t("+ Step"))));
 }
 
 function modeCard(m, i) {
   const r = resolveJS(m);
   const body = [];
   if (m.kind === "custom") {
-    const d = h("details", {}, h("summary", {}, `Étapes (${m.steps.length})`), stepsEditor(m));
+    const d = h("details", {}, h("summary", {}, t("Steps ({0})", m.steps.length)), stepsEditor(m));
     if (openSteps.has(m.id)) d.open = true;
     d.addEventListener("toggle", () => { d.open ? openSteps.add(m.id) : openSteps.delete(m.id); });
     body.push(d);
@@ -335,21 +504,22 @@ function modeCard(m, i) {
         m.target = e.target.value; markDirty(); renderModes();
       } },
       cfg.computers.map(c => h("option", { value: c.id, selected: c.id === m.target }, c.name)));
-    const lbl = m.kind === "pbp" ? "Ordinateur sur l'entrée principale (l'autre moitié garde son entrée)" : (m.kind === "usb" ? "Clavier/souris vers" : "Ordinateur en plein écran");
+    const lbl = m.kind === "pbp" ? t("Computer on the main input (the other half keeps its input)")
+              : (m.kind === "usb" ? t("Keyboard/mouse to") : t("Computer in full screen"));
     body.push(h("label", { class: "f", style: "margin-top:8px" }, lbl, sel));
     body.push(r.problem ? h("div", { class: "err" }, r.problem)
-      : h("div", { class: "muted", style: "margin-top:4px" }, "Étapes calculées : " + r.steps.map(s => `${s.vcp} = ${s.value}`).join(" → ")));
+      : h("div", { class: "muted", style: "margin-top:4px" }, t("Computed steps: {0}", r.steps.map(s => `${s.vcp} = ${s.value}`).join(" → "))));
   }
   return h("div", { class: "card" },
     h("div", { class: "row" },
-      h("div", { class: "grow" }, h("input", { type: "text", value: m.name, "aria-label": "Nom du mode", oninput: e => { m.name = e.target.value; markDirty(); } })),
+      h("div", { class: "grow" }, h("input", { type: "text", value: m.name, "aria-label": t("Mode name"), oninput: e => { m.name = e.target.value; markDirty(); } })),
       h("div", { style: "width:170px" }, hotkeyField(m)),
-      h("button", { class: "primary", "data-needs-idle": true, disabled: busy || !!r.problem, onclick: () => applyMode(m) }, "Appliquer")),
-    h("div", { class: "row", style: "margin-top:4px" }, h("span", { class: "badge" }, kindLabels[m.kind] || "Mode libre")),
-    hotkeyErrors[m.id] ? h("div", { class: "err" }, "Raccourci non enregistré : " + hotkeyErrors[m.id]) : "",
+      h("button", { class: "primary", "data-needs-idle": true, disabled: busy || !!r.problem, onclick: () => applyMode(m) }, t("Apply"))),
+    h("div", { class: "row", style: "margin-top:4px" }, h("span", { class: "badge" }, kindLabel(m.kind))),
+    hotkeyErrors[m.id] ? h("div", { class: "err" }, t("Shortcut not registered: {0}", hotkeyErrors[m.id])) : "",
     body,
     h("div", { class: "row", style: "margin-top:8px" },
-      h("button", { class: "danger", onclick: () => { if (confirm(`Supprimer « ${m.name} » ?`)) { cfg.modes.splice(i, 1); markDirty(); renderModes(); } } }, "Supprimer le mode")));
+      h("button", { class: "danger", onclick: () => { if (confirm(t("Delete “{0}”?", m.name))) { cfg.modes.splice(i, 1); markDirty(); renderModes(); } } }, t("Delete mode"))));
 }
 
 function renderModes() {
@@ -362,7 +532,7 @@ function addMode(kind) {
   const first = cfg.computers[0];
   cfg.modes.push({
     id: "m" + Date.now().toString(36), kind, hotkey: "",
-    name: kind === "custom" ? "Nouveau mode" : autoName(kind, first && first.id),
+    name: kind === "custom" ? t("New mode") : autoName(kind, first && first.id),
     target: kind === "custom" ? "" : (first ? first.id : ""),
     steps: kind === "custom" ? [{ vcp: "60", value: 0, delayMs: 0, verify: false }] : [],
   });
@@ -370,19 +540,19 @@ function addMode(kind) {
 }
 
 async function applyMode(m) {
-  if (!savedIds.has(m.id)) { alert("Enregistrez d'abord ce mode (bouton Enregistrer), puis appliquez-le."); return; }
-  if (dirty && !confirm("Des modifications ne sont pas enregistrées. Appliquer quand même la dernière version enregistrée de ce mode ?")) return;
+  if (!savedIds.has(m.id)) { alert(t("Save this mode first (Save button), then apply it.")); return; }
+  if (dirty && !confirm(t("There are unsaved changes. Apply the last saved version of this mode anyway?"))) return;
   try {
     await api("/api/apply", { id: m.id });
-    setStatus(`${m.name} : démarrage…`, "run"); busy = true;
+    setStatus(t("{0}: starting…", m.name), "run"); busy = true;
     startPolling();
-  } catch (e) { setStatus("Erreur : " + e.message, "err"); }
+  } catch (e) { setStatus(t("Error: {0}", e.message), "err"); }
 }
 
-/* ---------- assistant de détection ---------- */
+/* ---------- detection assistant ---------- */
 
 function openWizard() {
-  if (!cfg.computers.length) { alert("Ajoutez d'abord au moins un ordinateur (par exemple « Desktop » et « Portable »)."); return; }
+  if (!cfg.computers.length) { alert(t("Add at least one computer first (for example “Desktop” and “Laptop”).")); return; }
   wiz = { phase: "intro", video: true, usb: true, thisPC: cfg.computers[0].id, queue: [], i: 0, answers: { video: {}, usb: {} }, error: "" };
   renderWizard();
 }
@@ -393,11 +563,13 @@ async function wizardStart() {
   if (!caps) { try { caps = await api("/api/capabilities"); } catch (e) {} }
   const q = [];
   if (wiz.video && caps) for (const o of caps.inputs) q.push({ kind: "video", value: o.value, label: o.label });
-  if (wiz.usb && caps) for (const v of caps.usb) q.push({ kind: "usb", value: v, label: `port USB, valeur ${v}` });
-  if (!q.length) { wiz.phase = "error"; wiz.error = "Rien à tester : cochez au moins une case."; renderWizard(); return; }
+  if (wiz.usb && caps) for (const v of caps.usb) q.push({ kind: "usb", value: v });
+  if (!q.length) { wiz.phase = "error"; wiz.error = t("Nothing to test: tick at least one box."); renderWizard(); return; }
   wiz.queue = q; wiz.i = 0; wiz.answers = { video: {}, usb: {} };
   await wizardNext();
 }
+
+function testLabel(q) { return q.kind === "video" ? q.label : t("USB port with value {0}", q.value); }
 
 async function wizardNext() {
   if (wiz.i >= wiz.queue.length) { wiz.phase = "summary"; renderWizard(); return; }
@@ -424,7 +596,7 @@ function wizardMapping() {
   for (const c of cfg.computers) m[c.id] = { video: null, usb: null };
   for (const [v, id] of Object.entries(wiz.answers.video)) if (id && m[id] && m[id].video == null) m[id].video = Number(v);
   for (const [v, id] of Object.entries(wiz.answers.usb)) if (id && m[id] && m[id].usb == null) m[id].usb = Number(v);
-  // L'ordinateur sur lequel on est garde le port USB actuel : c'est celui que le programme sait rétablir.
+  // The computer in use keeps the monitor's current USB port: it is the one the program can restore.
   if (wiz.usb && m[wiz.thisPC] && live && live.E7 != null && live.E7 >= 0) m[wiz.thisPC].usb = live.E7;
   return m;
 }
@@ -436,7 +608,7 @@ function wizardApply() {
     if (m[c.id].usb != null) c.usb = m[c.id].usb;
   }
   markDirty(); wiz = null; render();
-  setStatus("Réglages repris. Cliquez sur « Enregistrer » pour les conserver.", "ok");
+  setStatus(t("Settings taken. Click “Save” to keep them."), "ok");
 }
 
 function renderWizard() {
@@ -448,67 +620,74 @@ function renderWizard() {
   const name = id => (cfg.computers.find(c => c.id === id) || {}).name || "?";
 
   if (wiz.phase === "intro") {
-    card.append(h("h2", {}, "Assistant de détection"),
-      h("p", {}, "L'assistant essaie chaque entrée vidéo et chaque port USB pendant 8 secondes, puis rétablit tout automatiquement. " +
-        "Pendant un test, regardez l'écran (ou le clavier/la souris), puis dites ce que vous avez vu une fois le retour effectué."),
-      h("p", { class: "muted" }, "L'image peut devenir noire quelques secondes. Le clavier et la souris de l'écran peuvent quitter cet ordinateur, " +
-        "mais le programme les y ramène tout seul."),
-      h("label", { class: "row" }, h("input", { type: "checkbox", checked: wiz.video, onchange: e => { wiz.video = e.target.checked; } }), "Détecter les entrées vidéo"),
-      h("label", { class: "row" }, h("input", { type: "checkbox", checked: wiz.usb, onchange: e => { wiz.usb = e.target.checked; } }), "Détecter les ports USB"),
-      h("label", { class: "f", style: "margin-top:8px" }, "Quel ordinateur utilisez-vous en ce moment (celui qui affiche cette fenêtre) ?",
+    card.append(h("h2", {}, t("Detection assistant")),
+      h("p", {}, t("The assistant tries each video input and each USB port for 8 seconds, then restores everything automatically. During a test, watch the monitor (or the keyboard/mouse), then say what you saw once everything is back.")),
+      h("p", { class: "muted" }, t("The picture may go black for a few seconds. The monitor's keyboard and mouse may leave this computer, but the program brings them back by itself.")),
+      h("label", { class: "row" }, h("input", { type: "checkbox", checked: wiz.video, onchange: e => { wiz.video = e.target.checked; } }), t("Detect video inputs")),
+      h("label", { class: "row" }, h("input", { type: "checkbox", checked: wiz.usb, onchange: e => { wiz.usb = e.target.checked; } }), t("Detect USB ports")),
+      h("label", { class: "f", style: "margin-top:8px" }, t("Which computer are you using right now (the one showing this window)?"),
         h("select", { onchange: e => { wiz.thisPC = e.target.value; } },
           cfg.computers.map(c => h("option", { value: c.id, selected: c.id === wiz.thisPC }, c.name)))),
-      caps && !caps.fromMonitor ? h("div", { class: "muted", style: "margin-top:6px" }, "Remarque : " + (caps.note || "liste d'entrées par défaut") + ".") : "",
+      caps && !caps.fromMonitor ? h("div", { class: "muted", style: "margin-top:6px" }, t("Note: {0}.", caps.note || "")) : "",
       h("div", { class: "row", style: "margin-top:10px" },
-        h("button", { class: "primary", onclick: wizardStart }, "Commencer"),
-        h("button", { onclick: closeWizard }, "Annuler")));
+        h("button", { class: "primary", onclick: wizardStart }, t("Start")),
+        h("button", { onclick: closeWizard }, t("Cancel"))));
   } else if (wiz.phase === "running") {
     const q = wiz.queue[wiz.i];
-    card.append(h("h2", {}, `Test ${wiz.i + 1} sur ${wiz.queue.length}`),
-      h("p", {}, q.kind === "video" ? `Regardez l'écran : l'entrée « ${q.label} » est affichée en plein écran.`
-                                    : `Essayez le clavier et la souris branchés sur l'écran : ils sont envoyés sur le ${q.label}.`),
-      h("div", { class: "count", id: "wizStatus" }, "préparation…"),
-      h("p", { class: "muted" }, "Tout reviendra automatiquement à l'état d'origine."));
+    card.append(h("h2", {}, t("Test {0} of {1}", wiz.i + 1, wiz.queue.length)),
+      h("p", {}, q.kind === "video" ? t("Look at the monitor: the input “{0}” is shown in full screen.", q.label)
+                                    : t("Try the keyboard and mouse plugged into the monitor: they are sent to the {0}.", testLabel(q))),
+      h("div", { class: "count", id: "wizStatus" }, t("preparing…")),
+      h("p", { class: "muted" }, t("Everything returns automatically to its original state.")));
   } else if (wiz.phase === "ask") {
     const q = wiz.queue[wiz.i];
-    const none = q.kind === "video" ? "Rien (écran noir ou « pas de signal »)" : "Nulle part (aucune réaction)";
-    card.append(h("h2", {}, `Test ${wiz.i + 1} sur ${wiz.queue.length} : ${q.label}`),
-      h("p", {}, q.kind === "video" ? "Qu'avez-vous vu à l'écran pendant ce test ?" : "Sur quel ordinateur le clavier ou la souris ont-ils réagi pendant ce test ?"),
+    const none = q.kind === "video" ? t("Nothing (black screen or “no signal”)") : t("Nowhere (no response)");
+    card.append(h("h2", {}, t("Test {0} of {1}: {2}", wiz.i + 1, wiz.queue.length, testLabel(q))),
+      h("p", {}, q.kind === "video" ? t("What did you see on the monitor during this test?") : t("Which computer did the keyboard or mouse respond on during this test?")),
       h("div", { class: "row" },
         cfg.computers.map(c => h("button", { class: "primary", onclick: () => wizardAnswer(c.id) }, c.name)),
         h("button", { onclick: () => wizardAnswer(null) }, none)),
       h("div", { class: "row", style: "margin-top:8px" },
-        h("button", { onclick: wizardNext }, "Refaire ce test"),
-        h("button", { class: "danger", onclick: closeWizard }, "Abandonner")));
+        h("button", { onclick: wizardNext }, t("Redo this test")),
+        h("button", { class: "danger", onclick: closeWizard }, t("Abandon"))));
   } else if (wiz.phase === "summary") {
     const m = wizardMapping();
-    const cell = (v, kind) => v == null ? h("span", { class: "muted" }, "non détecté (inchangé)")
-      : (kind === "video" ? ((caps && caps.inputs.find(o => o.value === v)) || { label: `Entrée ${v}` }).label : `Port USB, valeur ${v}`);
-    card.append(h("h2", {}, "Résultat"),
-      h("table", {}, h("tr", {}, h("th", {}, "Ordinateur"), h("th", {}, "Entrée vidéo"), h("th", {}, "USB")),
+    const cell = (v, kind) => v == null ? h("span", { class: "muted" }, t("not detected (unchanged)"))
+      : (kind === "video" ? ((caps && caps.inputs.find(o => o.value === v)) || { label: t("Input {0}", v) }).label : t("USB port, value {0}", v));
+    card.append(h("h2", {}, t("Result")),
+      h("table", {}, h("tr", {}, h("th", {}, t("Computer")), h("th", {}, t("Video input")), h("th", {}, t("USB"))),
         cfg.computers.map(c => h("tr", {}, h("td", {}, c.name), h("td", {}, cell(m[c.id].video, "video")), h("td", {}, cell(m[c.id].usb, "usb"))))),
-      h("p", { class: "muted" }, "« " + name(wiz.thisPC) + " » garde le port USB actuel de l'écran. Si deux entrées affichent le même ordinateur, la première est retenue."),
+      h("p", { class: "muted" }, t("“{0}” keeps the monitor's current USB port. If two inputs show the same computer, the first one is kept.", name(wiz.thisPC))),
       h("div", { class: "row" },
-        h("button", { class: "primary", onclick: wizardApply }, "Utiliser ces réglages"),
-        h("button", { onclick: closeWizard }, "Annuler")));
+        h("button", { class: "primary", onclick: wizardApply }, t("Use these settings")),
+        h("button", { onclick: closeWizard }, t("Cancel"))));
   } else if (wiz.phase === "error") {
-    card.append(h("h2", {}, "Le test n'a pas abouti"), h("div", { class: "err" }, wiz.error),
+    card.append(h("h2", {}, t("The test did not complete")), h("div", { class: "err" }, wiz.error),
       h("div", { class: "row", style: "margin-top:8px" },
-        h("button", { onclick: () => { wiz.error = ""; wizardAnswer(null); } }, "Passer ce test"),
-        h("button", { onclick: wizardNext }, "Réessayer"),
-        h("button", { class: "danger", onclick: closeWizard }, "Abandonner")));
+        h("button", { onclick: () => { wiz.error = ""; wizardAnswer(null); } }, t("Skip this test")),
+        h("button", { onclick: wizardNext }, t("Retry")),
+        h("button", { class: "danger", onclick: closeWizard }, t("Abandon"))));
   }
 }
 
-/* ---------- chargement et actions globales ---------- */
+/* ---------- loading and global actions ---------- */
 
-function render() { renderValues(); renderComputers(); renderModes(); renderWizard(); }
+let monitorInfo = null;   // { monitors, index } from the last state
+
+function renderMonitor() {
+  const m = monitorInfo;
+  $("monitor").textContent = !m ? t("Looking for the monitor…")
+    : m.monitors.length ? t("Monitor #{0}: {1} ({2} detected)", m.index, m.monitors[m.index] || t("not found"), m.monitors.length)
+    : t("No DDC/CI-capable monitor detected");
+}
+
+function render() { applyStaticTexts(); renderMonitor(); renderValues(); renderComputers(); renderModes(); renderWizard(); }
 
 async function load(initial) {
   const st = await api("/api/state");
-  $("monitor").textContent = st.monitors.length
-    ? `Écran n°${st.monitorIndex} : ${st.monitors[st.monitorIndex] || "introuvable"} (${st.monitors.length} détecté${st.monitors.length > 1 ? "s" : ""})`
-    : "Aucun écran compatible DDC/CI détecté";
+  LANG = st.langResolved === "fr" ? "fr" : "en";
+  langSetting = st.language || "auto";
+  monitorInfo = { monitors: st.monitors, index: st.monitorIndex };
   live = st.values || {};
   hotkeyErrors = st.hotkeyErrors || {};
   $("autostart").checked = st.autostart;
@@ -529,34 +708,39 @@ async function loadCaps() {
 }
 
 $("addComputer").onclick = () => {
-  cfg.computers.push({ id: "c" + Date.now().toString(36), name: "Nouvel ordinateur", video: 0, usb: null });
+  cfg.computers.push({ id: "c" + Date.now().toString(36), name: t("New computer"), video: 0, usb: null });
   markDirty(); render();
 };
 $("wizardBtn").onclick = openWizard;
 document.querySelectorAll("button[data-add]").forEach(b => { b.onclick = () => addMode(b.dataset.add); });
-$("reload").onclick = () => load(false).catch(e => setStatus("Erreur : " + e.message, "err"));
+$("reload").onclick = () => load(false).catch(e => setStatus(t("Error: {0}", e.message), "err"));
 $("save").onclick = async () => {
   try {
     const r = await api("/api/config", { monitorIndex: cfg.monitorIndex || 0, computers: cfg.computers, modes: cfg.modes });
     hotkeyErrors = r.hotkeyErrors || {};
     savedIds = new Set(cfg.modes.map(m => m.id));
     markClean(); render();
-    if (r.saveError) setStatus("Erreur de sauvegarde : " + r.saveError, "err");
-    else if (Object.keys(hotkeyErrors).length) setStatus("Enregistré, mais certains raccourcis n'ont pas pu être pris.", "err");
-    else setStatus("Enregistré.", "ok");
-  } catch (e) { setStatus("Erreur : " + e.message, "err"); }
+    if (r.saveError) setStatus(t("Save error: {0}", r.saveError), "err");
+    else if (Object.keys(hotkeyErrors).length) setStatus(t("Saved, but some shortcuts could not be registered."), "err");
+    else setStatus(t("Saved."), "ok");
+  } catch (e) { setStatus(t("Error: {0}", e.message), "err"); }
 };
 $("autostart").onchange = async ev => {
   try { await api("/api/autostart", { enabled: ev.target.checked }); }
-  catch (e) { ev.target.checked = !ev.target.checked; setStatus("Erreur : " + e.message, "err"); }
+  catch (e) { ev.target.checked = !ev.target.checked; setStatus(t("Error: {0}", e.message), "err"); }
+};
+$("lang").onchange = async ev => {
+  try { await api("/api/language", { language: ev.target.value }); await load(false); await loadCaps(); }
+  catch (e) { setStatus(t("Error: {0}", e.message), "err"); }
 };
 $("quit").onclick = async () => {
-  if (!confirm("Arrêter le programme ? Les raccourcis clavier cesseront de fonctionner.")) return;
+  if (!confirm(t("Stop the program? Keyboard shortcuts will stop working."))) return;
   try { await api("/api/quit", {}); } catch (e) {}
-  document.body.innerHTML = "<main><p>Programme arrêté. Vous pouvez fermer cette fenêtre.</p></main>";
+  document.body.innerHTML = "<main><p>" + t("Program stopped. You can close this window.") + "</p></main>";
 };
 
-load(true).then(loadCaps).catch(e => setStatus("Erreur : " + e.message, "err"));
+renderMonitor();
+load(true).then(loadCaps).catch(e => setStatus(t("Error: {0}", e.message), "err"));
 </script>
 </body>
 </html>

@@ -17,8 +17,8 @@ import (
 //go:embed ui/index.html
 var uiFS embed.FS
 
-// runInfo est écrit dans le dossier de configuration pour qu'une seconde instance
-// retrouve l'interface de la première.
+// runInfo is written to the configuration folder so that a second instance can find the UI of the
+// first one.
 type runInfo struct {
 	Port  int    `json:"port"`
 	Token string `json:"token"`
@@ -40,9 +40,8 @@ func (a *App) uiURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d/?t=%s", a.port, a.token)
 }
 
-// startServer écoute uniquement sur 127.0.0.1, port aléatoire. Chaque requête doit
-// porter le jeton d'exécution et le bon en-tête Host (protection contre les pages web
-// tierces et le « DNS rebinding »).
+// startServer listens on 127.0.0.1 only, on a random port. Every request must carry the per-run
+// token and the right Host header (protection against third-party web pages and DNS rebinding).
 func (a *App) startServer() error {
 	tok := make([]byte, 24)
 	if _, err := rand.Read(tok); err != nil {
@@ -68,6 +67,7 @@ func (a *App) startServer() error {
 	mux.HandleFunc("/api/capabilities", a.guard(a.handleCapabilities, true))
 	mux.HandleFunc("/api/probe", a.guard(a.handleProbe, true))
 	mux.HandleFunc("/api/config", a.guard(a.handleConfig, true))
+	mux.HandleFunc("/api/language", a.guard(a.handleLanguage, true))
 	mux.HandleFunc("/api/autostart", a.guard(a.handleAutostart, true))
 	mux.HandleFunc("/api/quit", a.guard(a.handleQuit, true))
 
@@ -79,16 +79,16 @@ func (a *App) guard(h http.HandlerFunc, api bool) http.HandlerFunc {
 	want := net.JoinHostPort("127.0.0.1", strconv.Itoa(a.port))
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != want {
-			http.Error(w, "hôte refusé", http.StatusForbidden)
+			http.Error(w, T("host refused"), http.StatusForbidden)
 			return
 		}
 		if api {
 			if r.Header.Get("X-Token") != a.token {
-				http.Error(w, "jeton invalide", http.StatusForbidden)
+				http.Error(w, T("invalid token"), http.StatusForbidden)
 				return
 			}
 		} else if r.URL.Query().Get("t") != a.token {
-			http.Error(w, "jeton invalide : ouvrez l'interface depuis l'icône de la zone de notification", http.StatusForbidden)
+			http.Error(w, T("invalid token: open the interface from the notification-area icon"), http.StatusForbidden)
 			return
 		}
 		h(w, r)
@@ -99,6 +99,10 @@ func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(v)
+}
+
+func badRequest(w http.ResponseWriter) {
+	http.Error(w, T("invalid request"), http.StatusBadRequest)
 }
 
 func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -120,15 +124,21 @@ var hotkeyErrs struct {
 
 func (a *App) handleState(w http.ResponseWriter, r *http.Request) {
 	cfg := a.Config()
+	lang := cfg.Language
+	if lang == "" {
+		lang = "auto"
+	}
 	st := State{
 		Monitors:     monitorDescriptions(),
 		MonitorIndex: cfg.MonitorIndex,
 		Computers:    cfg.Computers,
 		Modes:        modeViews(cfg),
 		Autostart:    autostartEnabled(),
+		Language:     lang,
+		LangResolved: curLang(),
 		Status:       a.Status(),
 	}
-	if a.opMu.TryLock() { // ne pas lire l'écran pendant un changement de mode
+	if a.opMu.TryLock() { // do not read the monitor during a mode change
 		st.Values = a.ReadValues(cfg.MonitorIndex)
 		a.opMu.Unlock()
 	}
@@ -147,7 +157,7 @@ func (a *App) handleApply(w http.ResponseWriter, r *http.Request) {
 		ID string `json:"id"`
 	}
 	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req) != nil {
-		http.Error(w, "requête invalide", http.StatusBadRequest)
+		badRequest(w)
 		return
 	}
 	if err := a.Apply(req.ID); err != nil {
@@ -168,12 +178,12 @@ func (a *App) handleProbe(w http.ResponseWriter, r *http.Request) {
 		Seconds int    `json:"seconds"`
 	}
 	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&req) != nil || req.Value < 0 {
-		http.Error(w, "requête invalide", http.StatusBadRequest)
+		badRequest(w)
 		return
 	}
 	if err := a.Probe(req.Kind, uint32(req.Value), req.Seconds); err != nil {
 		code := http.StatusBadRequest
-		if err == errBusy {
+		if isBusy(err) {
 			code = http.StatusConflict
 		}
 		http.Error(w, err.Error(), code)
@@ -189,7 +199,7 @@ func (a *App) handleConfig(w http.ResponseWriter, r *http.Request) {
 		Modes        []Mode     `json:"modes"`
 	}
 	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req) != nil {
-		http.Error(w, "requête invalide", http.StatusBadRequest)
+		badRequest(w)
 		return
 	}
 	errs, err := a.SetConfig(req.MonitorIndex, req.Computers, req.Modes)
@@ -207,12 +217,27 @@ func (a *App) handleConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, resp)
 }
 
+func (a *App) handleLanguage(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Language string `json:"language"`
+	}
+	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req) != nil {
+		badRequest(w)
+		return
+	}
+	if err := a.SetLanguage(req.Language); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]string{"language": req.Language, "langResolved": curLang()})
+}
+
 func (a *App) handleAutostart(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Enabled bool `json:"enabled"`
 	}
 	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&req) != nil {
-		http.Error(w, "requête invalide", http.StatusBadRequest)
+		badRequest(w)
 		return
 	}
 	if err := setAutostart(req.Enabled); err != nil {

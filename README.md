@@ -1,140 +1,163 @@
 # Dell Screen Manager
 
-Petit outil Windows (Go, un seul `.exe`, sans dépendance) pour piloter un écran Dell en **DDC/CI** :
-changer de mode **PBP** (un PC par moitié d'écran / un seul PC en plein écran), d'**entrée vidéo** et de
-**KVM USB**, depuis une mini interface, l'icône de la zone de notification, des **raccourcis clavier
-globaux** ou la ligne de commande. Alternative légère à Dell Display Manager pour ces fonctions-là.
+**English** | [Français](README.fr.md)
 
-*English: a tiny Windows tray app (Go, single exe) that switches a Dell monitor's PBP mode, video input
-and USB KVM over DDC/CI, with a small UI, configurable global hotkeys and a CLI.*
+A small Windows tray app (Go, a single exe, no runtime dependencies) that drives a Dell monitor over
+**DDC/CI**: switch the **PBP** mode (one PC per half of the screen / one PC full screen), the **video
+input** and the **USB KVM**, from a small UI, the tray icon, configurable **global hotkeys** or the
+command line. A lightweight alternative to Dell Display Manager for these functions.
 
-Testé sur un **Dell U4323QE**. Les valeurs fournies par défaut sont propres à ce modèle (voir plus bas) :
-la mini interface permet de les modifier pour un autre écran.
+Tested on a **Dell U4323QE** with two computers (a desktop on HDMI and a laptop on USB-C). The default
+values are specific to that model; a detection assistant finds the right ones on another monitor.
+The UI, the tray menu and the messages are available in **English and French**.
 
-## Utilisation
+## Quick start
 
-```text
-dell-screen-manager.exe              icône dans la zone de notification + fenêtre de l'interface
-dell-screen-manager.exe --background icône seule (utilisé par le démarrage automatique)
-dell-screen-manager.exe list         liste les modes et leurs raccourcis
-dell-screen-manager.exe read         affiche les valeurs actuelles (60, E9, E7)
-dell-screen-manager.exe apply <mode> applique un mode (identifiant ou nom)
-dell-screen-manager.exe set <vcp> <valeur>   écrit une commande DDC/CI (code en hexadécimal)
-dell-screen-manager.exe icon <fichier.ico>   écrit l'icône du programme (utilisé par install.ps1)
+On the computer you want to install it on:
+
+```powershell
+git clone https://github.com/jcdauchy/dell-screen-manager.git   # or download the repository
+cd dell-screen-manager
+.\install.ps1 -Build -InstallGo      # builds from source (installs Go with winget if needed)
 ```
 
-### Mes ordinateurs
+The script asks for administrator rights (UAC), installs the program, adds a Start menu shortcut with
+an icon, makes it start with Windows and launches it. See [Installation](#installation).
 
-On déclare chaque ordinateur une seule fois : son **entrée vidéo** (commande `60`) et son **câble USB**
-amont (commande `E7`, le KVM). Les modes sont ensuite calculés à partir de ces ordinateurs, donc en cas
-de changement de câble il n'y a qu'une ligne à modifier. Types de modes :
+## Usage
 
-| Type | Effet |
+```text
+dell-screen-manager.exe              tray icon + UI window
+dell-screen-manager.exe --background tray icon only (used by the start-with-Windows entry)
+dell-screen-manager.exe list         list the modes and their hotkeys
+dell-screen-manager.exe read         show the current values (60, E9, E7)
+dell-screen-manager.exe apply <mode> apply a mode (identifier or name)
+dell-screen-manager.exe set <vcp> <value>   write a DDC/CI command (VCP code in hexadecimal)
+dell-screen-manager.exe icon <file.ico>     write the program icon to a file (used by install.ps1)
+```
+
+### My computers
+
+You declare each computer once: its **video input** (VCP command `60`) and its **USB upstream
+cable** (VCP command `E7`, the KVM). Modes are then computed from these computers, so when you move a
+cable there is a single line to change. Kinds of modes:
+
+| Kind | Effect |
 |---|---|
-| Plein écran | l'ordinateur choisi seul sur tout l'écran (`60` = son entrée, `E9` = 0) |
-| Clavier/souris | le KVM envoie le clavier et la souris de l'écran vers l'ordinateur choisi (`E7`) |
-| Côte à côte | deux sources en PBP (`E9` = 36) ; l'ordinateur choisi est sur l'entrée principale |
-| Mode libre | une suite d'étapes `commande = valeur` écrites à la main |
+| Full screen | the chosen computer alone on the whole screen (`60` = its input, `E9` = 0) |
+| Keyboard/mouse | the KVM sends the monitor's keyboard and mouse to the chosen computer (`E7`) |
+| Side by side | two sources in PBP (`E9` = 36); the chosen computer is on the main input |
+| Custom mode | a list of `command = value` steps written by hand |
 
-Les listes d'entrées et de ports USB viennent de l'écran lui-même (chaîne de capacités DDC/CI, lue une fois).
+The lists of inputs and USB ports come from the monitor itself (its DDC/CI capabilities string, read once).
 
-### Assistant de détection
+### Detection assistant
 
-Plutôt que de deviner les valeurs, l'assistant essaie chaque entrée vidéo et chaque port USB pendant
-8 secondes, demande ce que l'on a vu (quel ordinateur s'affichait, sur lequel le clavier réagissait),
-puis **rétablit tout seul** l'état d'origine, même si l'image ou le clavier ont disparu. Les boutons
-« Tester cette entrée » et « Tester ce port USB » font la même chose pour un seul réglage. Pendant un
-test vidéo, l'écran passe en plein écran pour que l'entrée testée soit bien visible.
+Instead of guessing values, the assistant tries each video input and each USB port for 8 seconds, asks
+what you saw (which computer was displayed, on which one the keyboard reacted), then **restores the
+original state by itself**, even if the picture or the keyboard disappeared. The "Test this input" and
+"Test this USB port" buttons do the same for a single setting. During a video test the monitor goes to
+full screen so the tested input is clearly visible.
 
 ### Interface
 
-- **Appliquer** lance un mode ; la progression s'affiche pendant les pauses entre étapes.
-- Le champ de raccourci s'enregistre en cliquant dedans puis en appuyant sur la combinaison
-  (au moins Ctrl, Alt ou Maj ; Retour arrière efface). Les raccourcis fonctionnent fenêtre fermée.
-- Dans un mode libre, **Vérifier** relit la valeur après l'écriture et la réécrit tant que l'écran ne
-  l'a pas prise (les modes calculés le font toujours pour `60` et `E9`).
-- Case **Lancer au démarrage de Windows** : clé `HKCU\...\Run`, sans droits administrateur.
-- Un clic sur l'icône ouvre la fenêtre ; le menu contient les modes (10 maximum). Au premier
-  lancement, le programme tente de demander à Windows 11 d'afficher l'icône en permanence plutôt que sous la
-  flèche ; si Windows n'a pas d'entrée pour elle (cas observé sur certaines installations), il l'écrit dans
-  le journal et l'icône peut être glissée à la main hors de la flèche.
+- **Apply** runs a mode; progress is shown during the pauses between steps.
+- To set a hotkey, click in its field and press the combination (at least Ctrl, Alt or Shift;
+  Backspace clears it). Hotkeys work when the window is closed.
+- In a custom mode, **Verify** reads the value back after writing it and rewrites it until the monitor
+  has taken it (computed modes always do this for `60` and `E9`).
+- **Start with Windows** adds a `HKCU\...\Run` entry, no administrator rights needed.
+- **Language**: Automatic (follows the Windows display language, English if it is neither), English or
+  French. It applies to the UI, the tray menu, the messages and the command line.
+- Clicking the tray icon opens the window; its menu lists the modes (10 at most). On first launch the
+  program tries to ask Windows 11 to show the icon permanently instead of under the "^" arrow; if Windows
+  has no entry for it (seen on some installations) it says so in the log and you can drag the icon out
+  of the arrow yourself.
 
-La configuration est dans `%APPDATA%\DellScreenManager\config.json` (migrée automatiquement d'une
-version à l'autre ; un exemple commenté par ses valeurs se trouve dans [`config.example.json`](config.example.json) :
-copiez-le à cet endroit et adaptez les noms, entrées vidéo et ports USB à votre installation) et le journal dans `app.log` à côté : y consulter les relectures de l'écran et les
-éventuels échecs, y compris au démarrage de Windows.
+The configuration is in `%APPDATA%\DellScreenManager\config.json` (migrated automatically between
+versions). [`config.example.json`](config.example.json) is an example: copy it there and adapt the names,
+video inputs and USB ports to your setup. The log is `app.log` next to it: read-backs from the monitor
+and any failure, including at Windows startup.
 
-## Compilation
+## Installation
 
-Go 1.27 ou plus récent (version indiquée dans `go.mod`), Windows uniquement.
+[`install.ps1`](install.ps1) installs the program, creates a Start menu shortcut with an icon, adds it
+to Windows startup (the tray icon then appears and the hotkeys are active as soon as you sign in) and
+starts it. It needs administrator rights and **relaunches itself elevated** (UAC prompt).
+
+```powershell
+.\install.ps1                      # installs the exe placed next to the script (or in .\dist)
+.\install.ps1 -Build -InstallGo    # builds from the repository (installs Go with winget if needed)
+.\install.ps1 -Uninstall           # uninstalls, keeping the configuration
+```
+
+If script execution is blocked: `powershell -ExecutionPolicy Bypass -File .\install.ps1`.
+
+| Option | Effect |
+|---|---|
+| `-InstallDir <folder>` | installation folder (default `C:\Program Files\DellScreenManager`) |
+| `-ExePath <exe>` | install an already built exe |
+| `-Build` / `-InstallGo` | build from source (Go required) / install Go with winget |
+| `-AllUsers` | start with Windows for all users (`HKLM`) instead of the current user |
+| `-NoStartup`, `-NoShortcut`, `-NoLaunch` | do not add to startup / create no shortcut / do not launch |
+| `-DesktopShortcut` | also add a desktop shortcut |
+| `-Uninstall`, `-RemoveConfig` | uninstall; also delete the configuration and log |
+| `-Language auto\|en\|fr` | language of the script's messages |
+
+The configuration belongs to each Windows user (`%APPDATA%\DellScreenManager`). To reuse on a second
+computer the modes already set up on the first, copy its `config.json` to the same place: it only
+contains names, input values and hotkeys. Each computer drives the monitor through its own video cable
+(DDC/CI must be enabled in the monitor's menu).
+
+## Building
+
+Go 1.27 or newer (the version in `go.mod`), Windows only.
 
 ```powershell
 go test ./...
 go build -trimpath -ldflags "-H=windowsgui -s -w" -o dist\dell-screen-manager.exe .
 ```
 
-## Installation sur un ordinateur
+## Values observed on the U4323QE
 
-Le script [`install.ps1`](install.ps1) installe le programme, crée un raccourci avec icône dans le menu
-Démarrer, l'ajoute au démarrage de Windows (l'icône apparaît alors dans la zone de notification et les
-raccourcis clavier sont actifs dès l'ouverture de session) et le lance. Il demande les droits
-administrateur et **se relance tout seul en mode élevé** (fenêtre UAC).
+Measured by reading the monitor's commands; these are observations, not Dell documentation.
 
-```powershell
-.\install.ps1                      # installe l'exe placé à côté du script (ou dans .\dist)
-.\install.ps1 -Build -InstallGo    # compile depuis le dépôt (installe Go via winget si besoin)
-.\install.ps1 -Uninstall           # désinstalle en gardant la configuration
-```
-
-Si l'exécution de scripts est bloquée : `powershell -ExecutionPolicy Bypass -File .\install.ps1`.
-
-| Option | Effet |
-|---|---|
-| `-InstallDir <dossier>` | dossier d'installation (par défaut `C:\Program Files\DellScreenManager`) |
-| `-ExePath <exe>` | installe un exe déjà compilé |
-| `-Build` / `-InstallGo` | compile depuis les sources (Go requis) / installe Go avec winget |
-| `-AllUsers` | démarrage automatique pour tous les utilisateurs (`HKLM`) au lieu de l'utilisateur actuel |
-| `-NoStartup`, `-NoShortcut`, `-NoLaunch` | ne pas ajouter au démarrage / ne pas créer de raccourci / ne pas lancer |
-| `-DesktopShortcut` | ajoute aussi un raccourci sur le bureau |
-| `-Uninstall`, `-RemoveConfig` | désinstalle ; supprime aussi la configuration et le journal |
-
-La configuration est propre à chaque utilisateur Windows (`%APPDATA%\DellScreenManager`). Pour reprendre
-sur un second ordinateur les modes déjà réglés sur le premier, copiez son `config.json` au même endroit :
-il ne contient que des noms, des valeurs d'entrées et des raccourcis. Chaque ordinateur pilote l'écran par son
-propre câble vidéo (DDC/CI doit être activé dans le menu de l'écran).
-
-## Valeurs observées sur le U4323QE
-
-Mesurées avec la lecture des commandes de l'écran ; ce sont des constats, pas une documentation Dell.
-
-| Commande | Rôle | Valeurs |
+| Command | Role | Values |
 |---|---|---|
-| `60` | Entrée vidéo (standard VESA) | 15 = DP, 17 = HDMI 1, 18 = HDMI 2, 27 = USB-C |
-| `E9` | Mode PBP (propriétaire Dell) | 36 = deux sources côte à côte, 0 = une seule source en plein écran |
-| `E7` | KVM USB (propriétaire Dell) | 5440 = ordinateur principal, 1 = second ordinateur |
+| `60` | Video input (VESA standard) | 15 = DP, 17 = HDMI 1, 18 = HDMI 2, 27 = USB-C |
+| `E9` | PBP mode (Dell-specific) | 36 = two sources side by side, 0 = one source full screen |
+| `E7` | USB KVM (Dell-specific) | 5440 = main computer, 1 = second computer |
 
-Dans le mode « un PC par moitié », la commande `60` choisit la source de la moitié principale.
-Pour passer à un seul PC en plein écran, il faut régler l'entrée **puis** `E9`. Juste après une
-écriture de `E9`, l'écran **disparaît 1 à 2 secondes** pour Windows (changement de topologie) et peut
-ignorer l'écriture : le programme relit donc la valeur et la réécrit jusqu'à ce qu'elle soit prise.
-Les valeurs lues sur `60` ont un octet haut sans importance (4379 = 0x111B pour l'entrée 27).
+In "side by side" mode, command `60` selects the source of the main half. To go to one PC full screen
+you must set the input **then** `E9`. Right after writing `E9` the monitor **disappears for 1 to 2
+seconds** from Windows' point of view (display topology change) and may ignore the write: the program
+therefore reads the value back and rewrites it until it is taken. The values read on `60` have a high byte
+that does not matter (4379 = 0x111B for input 27).
 
-## Limites et sécurité
+## Limits and safety
 
-- **DDC/CI doit être activé** dans le menu de l'écran, et le câble vidéo doit le transporter.
-- Les commandes propriétaires (`E7`, `E9`) varient selon les modèles : à tester avec `read` et `set`,
-  en restant devant l'écran, car une mauvaise valeur peut basculer l'image ou le clavier vers un autre
-  ordinateur (les touches de l'écran permettent de revenir).
-- L'interface est un petit serveur HTTP **local** (`127.0.0.1`, port aléatoire). Chaque requête exige un
-  jeton généré à chaque lancement et le bon en-tête `Host`, ce qui empêche une page web quelconque
-  de piloter l'écran.
-- L'exécutable n'est pas signé : Windows SmartScreen peut le signaler.
+- **DDC/CI must be enabled** in the monitor's menu, and the video cable must carry it.
+- The manufacturer-specific commands (`E7`, `E9`) differ between models: try them with `read` and `set`,
+  staying in front of the monitor, because a wrong value can move the picture or the keyboard to
+  another computer (the monitor's buttons bring them back). The detection assistant restores the original
+  state automatically.
+- The UI is a small **local** HTTP server (`127.0.0.1`, random port). Every request needs a token generated
+  at each launch and the right `Host` header, so a random web page cannot drive the monitor.
+- The exe is not signed: Windows SmartScreen may flag it.
 
-## Licence
+## Translating
 
-[MIT](LICENSE) : vous pouvez cloner, utiliser, modifier et redistribuer ce projet librement, en gardant la
-mention de copyright.
+The Go messages are written in English and translated in [`i18n_fr.go`](i18n_fr.go), the UI texts in the
+`FR` object of [`ui/index.html`](ui/index.html), and the installer's in the `$FR` table of
+[`install.ps1`](install.ps1). Tests check that every text has a translation and that the placeholders
+match (`go test ./...`). To add a language, follow the same pattern and extend `resolveLang`
+(`i18n.go`) and the language selector.
 
-Projet indépendant, **non affilié à Dell Technologies**. « Dell » est une marque de ses propriétaires ;
-elle sert ici uniquement à indiquer les écrans avec lesquels l'outil a été testé. Ce programme est fourni
-sans garantie : écrire des valeurs inadaptées dans un écran peut le déstabiliser (voir « Limites »).
+## License
+
+[MIT](LICENSE): you may clone, use, modify and redistribute this project freely, keeping the copyright
+notice.
+
+Independent project, **not affiliated with Dell Technologies**. "Dell" is a trademark of its owners; it is used
+here only to say which monitors the tool was tested with. This program is provided without warranty:
+writing unsuitable values to a monitor can destabilise it (see "Limits and safety").

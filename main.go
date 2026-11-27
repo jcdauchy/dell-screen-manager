@@ -1,7 +1,7 @@
 //go:build windows
 
-// Dell Screen Manager : alternative légère à Dell Display Manager pour changer de mode
-// (PBP / plein écran), d'entrée vidéo et de KVM USB d'un écran Dell via DDC/CI.
+// Dell Screen Manager: a lightweight alternative to Dell Display Manager to switch the mode
+// (PBP / full screen), the video input and the USB KVM of a Dell monitor through DDC/CI.
 package main
 
 import (
@@ -26,11 +26,11 @@ func main() {
 	background := len(args) > 0 && args[0] == "--background"
 	initLog()
 	redirectStderr(logFile)
-	logf("démarrage (pid %d, arguments %v)", os.Getpid(), args)
+	logf("starting (pid %d, arguments %v)", os.Getpid(), args)
 
 	if !acquireSingleInstance() {
-		// Déjà lancé : on rouvre simplement l'interface de l'instance existante.
-		logf("déjà lancé : ouverture de l'interface existante")
+		// Already running: just reopen the UI of the existing instance.
+		logf("already running: opening the existing UI")
 		if ri, err := readRunInfo(); err == nil {
 			openURL(fmt.Sprintf("http://127.0.0.1:%d/?t=%s", ri.Port, ri.Token))
 		}
@@ -39,8 +39,8 @@ func main() {
 
 	app := NewApp()
 	if err := app.startServer(); err != nil {
-		logf("démarrage impossible : %v", err)
-		fmt.Fprintln(os.Stderr, "démarrage impossible:", err)
+		logf("cannot start: %v", err)
+		fmt.Fprintln(os.Stderr, T("cannot start: %v", err))
 		os.Exit(1)
 	}
 	startHotkeys(func(id string) {
@@ -54,20 +54,20 @@ func main() {
 
 	app.quit = systray.Quit
 	systray.Run(func() { onReady(app, !background) }, func() {
-		logf("arrêt")
+		logf("stopping")
 		os.Remove(runInfoPath())
 	})
-	logf("sortie normale")
+	logf("normal exit")
 }
 
 func onReady(app *App, showUI bool) {
-	logf("icône de la zone de notification prête")
+	logf("notification-area icon ready")
 	go app.pinIconOnce()
 	systray.SetIcon(trayIcon())
 	systray.SetTooltip("Dell Screen Manager")
 	systray.SetOnTapped(func() { openURL(app.uiURL()) })
 
-	open := systray.AddMenuItem("Ouvrir la fenêtre", "")
+	open := systray.AddMenuItem(T("Open window"), "")
 	systray.AddSeparator()
 	items := make([]*systray.MenuItem, maxTrayModes)
 	for i := range items {
@@ -85,9 +85,12 @@ func onReady(app *App, showUI bool) {
 		}(i)
 	}
 	systray.AddSeparator()
-	quit := systray.AddMenuItem("Quitter", "")
+	quit := systray.AddMenuItem(T("Quit"), "")
 
+	// refresh rewrites the menu titles: called at start, and after the modes or the language change.
 	refresh := func() {
+		open.SetTitle(T("Open window"))
+		quit.SetTitle(T("Quit"))
 		modes := app.Config().Modes
 		for i, it := range items {
 			if i >= len(modes) {
@@ -128,7 +131,25 @@ func onReady(app *App, showUI bool) {
 	}
 }
 
-// runCLI permet d'utiliser le programme dans un script sans interface.
+const helpEN = `Dell Screen Manager
+
+  dell-screen-manager.exe              tray icon + UI window
+  dell-screen-manager.exe list         list the modes and their hotkeys
+  dell-screen-manager.exe read         show the current values (60, E9, E7)
+  dell-screen-manager.exe apply <mode> apply a mode (identifier or name)
+  dell-screen-manager.exe set <vcp> <value>   write a DDC/CI command (VCP code in hexadecimal)
+  dell-screen-manager.exe icon <file.ico>     write the program icon to a file`
+
+const helpFR = `Dell Screen Manager
+
+  dell-screen-manager.exe              icône dans la zone de notification + fenêtre
+  dell-screen-manager.exe list         liste les modes et leurs raccourcis
+  dell-screen-manager.exe read         affiche les valeurs actuelles (60, E9, E7)
+  dell-screen-manager.exe apply <mode> applique un mode (identifiant ou nom)
+  dell-screen-manager.exe set <vcp> <valeur>  écrit une commande DDC/CI (code VCP en hexadécimal)
+  dell-screen-manager.exe icon <fichier.ico>  écrit l'icône du programme dans un fichier`
+
+// runCLI lets scripts use the program without the UI.
 func runCLI(args []string) int {
 	app := NewApp()
 	switch args[0] {
@@ -139,7 +160,7 @@ func runCLI(args []string) int {
 			if hk == "" {
 				hk = "-"
 			}
-			fmt.Printf("%-16s %-28s %s\n", m.ID, hk, m.Name)
+			fmt.Printf("%-16s %-14s %s\n", m.ID, hk, m.Name)
 		}
 	case "read":
 		vals := app.ReadValues(app.Config().MonitorIndex)
@@ -149,50 +170,47 @@ func runCLI(args []string) int {
 		}
 	case "apply":
 		if len(args) < 2 {
-			fmt.Fprintln(os.Stderr, "usage : apply <mode>")
+			fmt.Fprintln(os.Stderr, T("usage: apply <mode>"))
 			return 2
 		}
 		if err := app.RunSync(strings.Join(args[1:], " ")); err != nil {
-			fmt.Fprintln(os.Stderr, "erreur :", err)
+			fmt.Fprintln(os.Stderr, T("error: %s", err))
 			return 1
 		}
-		fmt.Println("terminé")
+		fmt.Println(T("done"))
 	case "set":
 		if len(args) != 3 {
-			fmt.Fprintln(os.Stderr, "usage : set <code VCP hexadécimal> <valeur>")
+			fmt.Fprintln(os.Stderr, T("usage: set <VCP code in hexadecimal> <value>"))
 			return 2
 		}
 		code, err := parseVCP(args[1])
 		val, err2 := strconv.ParseUint(args[2], 10, 32)
 		if err != nil || err2 != nil {
-			fmt.Fprintln(os.Stderr, "code ou valeur invalide")
+			fmt.Fprintln(os.Stderr, T("invalid code or value"))
 			return 2
 		}
 		if err := WriteVCP(app.Config().MonitorIndex, code, uint32(val)); err != nil {
-			fmt.Fprintln(os.Stderr, "erreur :", err)
+			fmt.Fprintln(os.Stderr, T("error: %s", err))
 			return 1
 		}
-		fmt.Println("terminé")
+		fmt.Println(T("done"))
 	case "icon":
-		// Utilisé par install.ps1 pour donner une icône au raccourci du menu Démarrer.
+		// Used by install.ps1 to give the shortcut an icon.
 		if len(args) != 2 {
-			fmt.Fprintln(os.Stderr, "usage : icon <fichier.ico>")
+			fmt.Fprintln(os.Stderr, T("usage: icon <file.ico>"))
 			return 2
 		}
 		if err := os.WriteFile(args[1], trayIcon(), 0o644); err != nil {
-			fmt.Fprintln(os.Stderr, "erreur :", err)
+			fmt.Fprintln(os.Stderr, T("error: %s", err))
 			return 1
 		}
-		fmt.Println("terminé")
+		fmt.Println(T("done"))
 	default:
-		fmt.Println(`Dell Screen Manager
-
-  dell-screen-manager.exe              icône dans la zone de notification + interface
-  dell-screen-manager.exe list         liste les modes et raccourcis
-  dell-screen-manager.exe read         affiche les valeurs actuelles (60, E9, E7)
-  dell-screen-manager.exe apply <mode> applique un mode (identifiant ou nom)
-  dell-screen-manager.exe set <vcp> <valeur>   écrit une commande DDC/CI
-  dell-screen-manager.exe icon <fichier.ico>   écrit l'icône du programme dans un fichier`)
+		if curLang() == "fr" {
+			fmt.Println(helpFR)
+		} else {
+			fmt.Println(helpEN)
+		}
 	}
 	return 0
 }
