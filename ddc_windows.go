@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 // DDC/CI (VESA MCCS) access through the Windows "Monitor Configuration" API (dxva2).
@@ -16,6 +18,8 @@ var (
 	user32                  = syscall.NewLazyDLL("user32.dll")
 	dxva2                   = syscall.NewLazyDLL("dxva2.dll")
 	procEnumDisplayMonitors = user32.NewProc("EnumDisplayMonitors")
+	procGetMonitorInfoW     = user32.NewProc("GetMonitorInfoW")
+	procEnumDisplayDevicesW = user32.NewProc("EnumDisplayDevicesW")
 	procGetNumPhys          = dxva2.NewProc("GetNumberOfPhysicalMonitorsFromHMONITOR")
 	procGetPhys             = dxva2.NewProc("GetPhysicalMonitorsFromHMONITOR")
 	procDestroyPhys         = dxva2.NewProc("DestroyPhysicalMonitors")
@@ -29,6 +33,31 @@ var (
 type physicalMonitor struct {
 	Handle uintptr
 	Desc   [128]uint16
+}
+
+// monitorInfoEx mirrors MONITORINFOEXW (104 bytes).
+type monitorInfoEx struct {
+	Size    uint32
+	Monitor [4]int32
+	Work    [4]int32
+	Flags   uint32
+	Device  [32]uint16
+}
+
+// displayDevice mirrors DISPLAY_DEVICEW (840 bytes).
+type displayDevice struct {
+	Size         uint32
+	DeviceName   [32]uint16
+	DeviceString [128]uint16
+	StateFlags   uint32
+	DeviceID     [128]uint16
+	DeviceKey    [128]uint16
+}
+
+// monitorHandle is a physical monitor with what Windows knows about it.
+type monitorHandle struct {
+	phys     physicalMonitor
+	deviceID string // "MONITOR\DEL429C\{4d36e96e-...}\0010"
 }
 
 var (
@@ -48,10 +77,23 @@ func enumHMonitors() []uintptr {
 	return append([]uintptr(nil), enumList...)
 }
 
+// deviceIDOf returns the Windows device ID of the monitor attached to an HMONITOR.
+func deviceIDOf(hm uintptr) string {
+	mi := monitorInfoEx{Size: uint32(unsafe.Sizeof(monitorInfoEx{}))}
+	if r, _, _ := procGetMonitorInfoW.Call(hm, uintptr(unsafe.Pointer(&mi))); r == 0 {
+		return ""
+	}
+	dd := displayDevice{Size: uint32(unsafe.Sizeof(displayDevice{}))}
+	if r, _, _ := procEnumDisplayDevicesW.Call(uintptr(unsafe.Pointer(&mi.Device[0])), 0, uintptr(unsafe.Pointer(&dd)), 0); r == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(dd.DeviceID[:])
+}
+
 // openMonitors opens the physical handles; close them with closeMonitors. Handles are never kept:
 // changing the PBP mode changes the display topology and invalidates them.
-func openMonitors() []physicalMonitor {
-	var out []physicalMonitor
+func openMonitors() []monitorHandle {
+	var out []monitorHandle
 	for _, hm := range enumHMonitors() {
 		var n uint32
 		r, _, _ := procGetNumPhys.Call(hm, uintptr(unsafe.Pointer(&n)))
@@ -63,16 +105,69 @@ func openMonitors() []physicalMonitor {
 		if r == 0 {
 			continue
 		}
-		out = append(out, arr...)
+		id := deviceIDOf(hm)
+		for _, p := range arr {
+			out = append(out, monitorHandle{phys: p, deviceID: id})
+		}
 	}
 	return out
 }
 
-func closeMonitors(ms []physicalMonitor) {
+func closeMonitors(ms []monitorHandle) {
 	if len(ms) == 0 {
 		return
 	}
-	procDestroyPhys.Call(uintptr(len(ms)), uintptr(unsafe.Pointer(&ms[0])))
+	phys := make([]physicalMonitor, len(ms))
+	for i, m := range ms {
+		phys[i] = m.phys
+	}
+	procDestroyPhys.Call(uintptr(len(phys)), uintptr(unsafe.Pointer(&phys[0])))
+}
+
+// monitorIDFromDeviceID extracts "DEL429C" from "MONITOR\DEL429C\{guid}\0010".
+func monitorIDFromDeviceID(deviceID string) string {
+	parts := strings.Split(deviceID, `\`)
+	if len(parts) >= 2 {
+		return parts[1]
+	}
+	return ""
+}
+
+// registryEDIDName reads the EDID Windows stored for a monitor and returns its name ("" if unknown).
+func registryEDIDName(deviceID string) string {
+	parts := strings.Split(deviceID, `\`)
+	if len(parts) < 4 {
+		return ""
+	}
+	driver := parts[2] + `\` + parts[3] // "{4d36e96e-...}\0010", the value named "Driver" of the instance key
+	base := `SYSTEM\CurrentControlSet\Enum\DISPLAY\` + parts[1]
+	root, err := registry.OpenKey(registry.LOCAL_MACHINE, base, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	instances, _ := root.ReadSubKeyNames(-1)
+	for _, inst := range instances {
+		k, err := registry.OpenKey(registry.LOCAL_MACHINE, base+`\`+inst, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		drv, _, _ := k.GetStringValue("Driver")
+		k.Close()
+		if !strings.EqualFold(drv, driver) {
+			continue
+		}
+		p, err := registry.OpenKey(registry.LOCAL_MACHINE, base+`\`+inst+`\Device Parameters`, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		edid, _, _ := p.GetBinaryValue("EDID")
+		p.Close()
+		if n := edidName(edid); n != "" {
+			return n
+		}
+	}
+	return ""
 }
 
 func monitorDescriptions() []string {
@@ -80,7 +175,27 @@ func monitorDescriptions() []string {
 	defer closeMonitors(ms)
 	out := make([]string, 0, len(ms))
 	for _, m := range ms {
-		out = append(out, syscall.UTF16ToString(m.Desc[:]))
+		out = append(out, syscall.UTF16ToString(m.phys.Desc[:]))
+	}
+	return out
+}
+
+// ListMonitors lists the monitors Windows can talk to and tests each one with a single DDC/CI read of
+// the input select command (60), so that the one that answers can be told from the laptop's own panel.
+func ListMonitors() []MonitorInfo {
+	ms := openMonitors()
+	defer closeMonitors(ms)
+	out := make([]MonitorInfo, 0, len(ms))
+	for i, m := range ms {
+		desc := syscall.UTF16ToString(m.phys.Desc[:])
+		info := MonitorInfo{Index: i, ID: monitorIDFromDeviceID(m.deviceID), Description: desc, Name: desc, Input: -1}
+		if n := registryEDIDName(m.deviceID); n != "" {
+			info.Name = n
+		}
+		if cur, _, err := getVCPOnce(m.phys.Handle, 0x60); err == nil {
+			info.DDC, info.Input = true, int(cur&0xFF)
+		}
+		out = append(out, info)
 	}
 	return out
 }
@@ -95,21 +210,30 @@ func withMonitor(idx int, fn func(h uintptr) error) error {
 	if idx < 0 || idx >= len(ms) {
 		return Errf("monitor #%d not found (%d detected)", idx, len(ms))
 	}
-	return fn(ms[idx].Handle)
+	return fn(ms[idx].phys.Handle)
+}
+
+// getVCPOnce reads a command with a single attempt (used to probe a monitor quickly).
+func getVCPOnce(h uintptr, code byte) (cur, max uint32, err error) {
+	var vct uint32
+	r, _, e := procGetVCP.Call(h, uintptr(code),
+		uintptr(unsafe.Pointer(&vct)), uintptr(unsafe.Pointer(&cur)), uintptr(unsafe.Pointer(&max)))
+	if r == 0 {
+		return 0, 0, e
+	}
+	return cur, max, nil
 }
 
 func getVCP(h uintptr, code byte) (cur, max uint32, err error) {
 	for try := 0; try < 3; try++ {
-		var vct uint32
-		r, _, e := procGetVCP.Call(h, uintptr(code),
-			uintptr(unsafe.Pointer(&vct)), uintptr(unsafe.Pointer(&cur)), uintptr(unsafe.Pointer(&max)))
-		if r != 0 {
+		var e error
+		if cur, max, e = getVCPOnce(h, code); e == nil {
 			return cur, max, nil
 		}
 		err = e
 		time.Sleep(300 * time.Millisecond)
 	}
-	return 0, 0, Errf("cannot read command %02X: %v", code, err)
+	return 0, 0, Errf("cannot read command %02X: %v (is it the right monitor in the Monitor list? is DDC/CI enabled in its menu?)", code, err)
 }
 
 func setVCP(h uintptr, code byte, value uint32) error {

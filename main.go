@@ -135,6 +135,7 @@ const helpEN = `Dell Screen Manager
 
   dell-screen-manager.exe              tray icon + UI window
   dell-screen-manager.exe list         list the modes and their hotkeys
+  dell-screen-manager.exe monitors     list the monitors and which one answers DDC/CI
   dell-screen-manager.exe read         show the current values (60, E9, E7)
   dell-screen-manager.exe apply <mode> apply a mode (identifier or name)
   dell-screen-manager.exe set <vcp> <value>   write a DDC/CI command (VCP code in hexadecimal)
@@ -145,6 +146,7 @@ const helpFR = `Dell Screen Manager
 
   dell-screen-manager.exe              icône dans la zone de notification + fenêtre
   dell-screen-manager.exe list         liste les modes et leurs raccourcis
+  dell-screen-manager.exe monitors     liste les écrans et celui qui répond en DDC/CI
   dell-screen-manager.exe read         affiche les valeurs actuelles (60, E9, E7)
   dell-screen-manager.exe apply <mode> applique un mode (identifiant ou nom)
   dell-screen-manager.exe set <vcp> <valeur>  écrit une commande DDC/CI (code VCP en hexadécimal)
@@ -166,8 +168,26 @@ func runCLI(args []string) int {
 			}
 			fmt.Printf("%-16s %-14s %s\n", m.ID, hk, m.Name)
 		}
+	case "monitors":
+		// Which monitors does Windows see, and which one answers DDC/CI? '*' marks the one that is driven.
+		mons := ListMonitors()
+		cfg := app.Config()
+		used := pickMonitor(mons, cfg.MonitorID, cfg.MonitorIndex)
+		for _, m := range mons {
+			mark, ddc := " ", T("no")
+			if m.Index == used {
+				mark = "*"
+			}
+			if m.DDC {
+				ddc = T("yes")
+			}
+			fmt.Printf("%s #%d  %-8s  DDC/CI: %-4s  %s\n", mark, m.Index, m.ID, ddc, m.Name)
+		}
+		if len(mons) == 0 {
+			fmt.Println(T("no DDC/CI-capable monitor detected"))
+		}
 	case "read":
-		vals := app.ReadValues(app.Config().MonitorIndex)
+		vals := app.ReadValues(app.monitorIndex())
 		for _, c := range monitorCodes {
 			k := fmt.Sprintf("%02X", c)
 			fmt.Printf("%s = %d\n", k, vals[k])
@@ -193,7 +213,7 @@ func runCLI(args []string) int {
 			fmt.Fprintln(os.Stderr, T("invalid code or value"))
 			return 2
 		}
-		if err := WriteVCP(app.Config().MonitorIndex, code, uint32(val)); err != nil {
+		if err := WriteVCP(app.monitorIndex(), code, uint32(val)); err != nil {
 			fmt.Fprintln(os.Stderr, T("error: %s", err))
 			return 1
 		}

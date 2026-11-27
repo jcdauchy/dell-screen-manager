@@ -44,6 +44,10 @@ type App struct {
 	capMu sync.Mutex
 	caps  *capData // read once from the monitor, then kept
 
+	monMu    sync.Mutex
+	monIdx   int  // index of the monitor in use, chosen on first use (see monitorIndex)
+	monValid bool // false: choose again next time (after a failure, or when the selection changed)
+
 	port  int
 	token string
 
@@ -108,6 +112,9 @@ func (a *App) finish(okMessage string, err error) {
 			s.Error, s.Message = "", okMessage
 		}
 	})
+	if err != nil {
+		a.forgetMonitor() // the monitor may have changed: choose it again next time
+	}
 }
 
 // Apply starts a mode in the background. It fails if the mode is incomplete or if another
@@ -127,7 +134,7 @@ func (a *App) Apply(key string) error {
 	}
 	go func() {
 		defer a.opMu.Unlock()
-		err := a.runSteps(cfg.MonitorIndex, mode.Name, steps)
+		err := a.runSteps(a.monitorIndex(), mode.Name, steps)
 		a.finish(T("%s: done", mode.Name), err)
 	}()
 	return nil
@@ -144,7 +151,7 @@ func (a *App) RunSync(key string) error {
 	if err != nil {
 		return err
 	}
-	return a.runSteps(cfg.MonitorIndex, mode.Name, steps)
+	return a.runSteps(a.monitorIndex(), mode.Name, steps)
 }
 
 func (a *App) runSteps(monitor int, name string, steps []Step) error {
@@ -238,7 +245,6 @@ func (a *App) Probe(kind string, value uint32, seconds int) error {
 	if seconds > probeMaxSeconds {
 		seconds = probeMaxSeconds
 	}
-	idx := a.Config().MonitorIndex
 	if !a.opMu.TryLock() {
 		return busyError()
 	}
@@ -253,6 +259,7 @@ func (a *App) Probe(kind string, value uint32, seconds int) error {
 	go func() {
 		defer a.opMu.Unlock()
 		logf("%s for %d s", name, seconds)
+		idx := a.monitorIndex()
 		var err error
 		if kind == "video" {
 			err = a.probeVideo(idx, value, seconds)
@@ -403,7 +410,7 @@ func (a *App) Capabilities() Capabilities {
 		err error
 	}
 	ch := make(chan result, 1)
-	idx := a.Config().MonitorIndex
+	idx := a.monitorIndex()
 	go func() {
 		s, err := ReadCapabilities(idx)
 		ch <- result{s, err}
@@ -509,7 +516,7 @@ func (a *App) ReadValues(monitor int) map[string]int64 {
 }
 
 // SetConfig validates, registers the hotkeys, then saves. Hotkey errors are returned per mode.
-func (a *App) SetConfig(monitor int, computers []Computer, modes []Mode) (map[string]string, error) {
+func (a *App) SetConfig(computers []Computer, modes []Mode) (map[string]string, error) {
 	comps, err := validateComputers(computers)
 	if err != nil {
 		return nil, err
@@ -520,7 +527,7 @@ func (a *App) SetConfig(monitor int, computers []Computer, modes []Mode) (map[st
 	}
 	hkErrs := setHotkeys(valid)
 	a.mu.Lock()
-	a.cfg.MonitorIndex, a.cfg.Computers, a.cfg.Modes = monitor, comps, valid
+	a.cfg.Computers, a.cfg.Modes = comps, valid
 	cfg := a.cfg
 	a.mu.Unlock()
 	if err := saveConfig(cfg); err != nil {
@@ -530,6 +537,88 @@ func (a *App) SetConfig(monitor int, computers []Computer, modes []Mode) (map[st
 		a.onModesChanged()
 	}
 	return hkErrs, nil
+}
+
+// ---- Choice of the monitor ----
+
+// monitorIndex returns the index of the monitor to drive. On first use (and again after a failure) it
+// lists the monitors and picks one: the one named in the configuration, else the one that answers
+// DDC/CI, preferring a Dell. A laptop reports its own panel too, which does not answer DDC/CI.
+// Call it with the DDC/CI lock held (opMu) or from the command line.
+func (a *App) monitorIndex() int {
+	a.monMu.Lock()
+	defer a.monMu.Unlock()
+	if a.monValid {
+		return a.monIdx
+	}
+	cfg := a.Config()
+	mons := ListMonitors()
+	a.monIdx = pickMonitor(mons, cfg.MonitorID, cfg.MonitorIndex)
+	a.monValid = true
+	if a.monIdx < len(mons) {
+		m := mons[a.monIdx]
+		logf("monitor in use: #%d %s (%s), DDC/CI: %v, %d monitor(s) detected", m.Index, m.Name, m.ID, m.DDC, len(mons))
+	} else {
+		logf("no monitor detected")
+	}
+	return a.monIdx
+}
+
+// cachedMonitorIndex is the monitor in use if one was already chosen, else the configured index.
+// It never talks to a monitor.
+func (a *App) cachedMonitorIndex() int {
+	a.monMu.Lock()
+	defer a.monMu.Unlock()
+	if a.monValid {
+		return a.monIdx
+	}
+	return a.Config().MonitorIndex
+}
+
+// forgetMonitor makes the next operation choose the monitor again.
+func (a *App) forgetMonitor() {
+	a.monMu.Lock()
+	a.monValid = false
+	a.monMu.Unlock()
+}
+
+// MonitorList lists the monitors with a DDC/CI test each, and the index of the one in use. It
+// refreshes the choice, so it is also what the "Re-read the monitor" button uses.
+func (a *App) MonitorList() ([]MonitorInfo, int, error) {
+	if !a.opMu.TryLock() {
+		return nil, 0, busyError()
+	}
+	defer a.opMu.Unlock()
+	mons := ListMonitors()
+	cfg := a.Config()
+	idx := pickMonitor(mons, cfg.MonitorID, cfg.MonitorIndex)
+	a.monMu.Lock()
+	a.monIdx, a.monValid = idx, true
+	a.monMu.Unlock()
+	return mons, idx, nil
+}
+
+// SetMonitor chooses the monitor to drive by its index in the list. It is remembered by its ID, which
+// stays the same when a second screen or a dock changes the numbering.
+func (a *App) SetMonitor(index int) error {
+	if !a.opMu.TryLock() {
+		return busyError()
+	}
+	defer a.opMu.Unlock()
+	mons := ListMonitors()
+	if index < 0 || index >= len(mons) {
+		return Errf("monitor #%d not found (%d detected)", index, len(mons))
+	}
+	a.mu.Lock()
+	a.cfg.MonitorIndex, a.cfg.MonitorID = index, mons[index].ID
+	cfg := a.cfg
+	a.mu.Unlock()
+	a.forgetMonitor()
+	a.capMu.Lock()
+	a.caps = nil // the capabilities belong to the monitor
+	a.capMu.Unlock()
+	logf("monitor chosen by the user: #%d %s (%s)", index, mons[index].Name, mons[index].ID)
+	return saveConfig(cfg)
 }
 
 // SetLanguage changes the language of the UI, the tray menu and the messages ("auto", "en" or "fr").

@@ -55,9 +55,10 @@ const (
 
 type Config struct {
 	Version      int        `json:"version"`
-	Language     string     `json:"language"` // "auto" (or empty), "en" or "fr"
-	MonitorIndex int        `json:"monitorIndex"`
-	IconPinned   bool       `json:"iconPinned"` // the tray icon was already pinned once
+	Language     string     `json:"language"`     // "auto" (or empty), "en" or "fr"
+	MonitorID    string     `json:"monitorId"`    // monitor to drive, e.g. "DEL429C"; empty = detect the one that answers DDC/CI
+	MonitorIndex int        `json:"monitorIndex"` // index at the time it was chosen; used only if MonitorID is empty
+	IconPinned   bool       `json:"iconPinned"`   // the tray icon was already pinned once
 	Computers    []Computer `json:"computers"`
 	Modes        []Mode     `json:"modes"`
 }

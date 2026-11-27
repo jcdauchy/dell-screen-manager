@@ -30,6 +30,7 @@ dans le menu Démarrer, le fait démarrer avec Windows et le lance. Voir [Instal
 dell-screen-manager.exe              icône dans la zone de notification + fenêtre de l'interface
 dell-screen-manager.exe --background icône seule (utilisé par le démarrage automatique)
 dell-screen-manager.exe list         liste les modes et leurs raccourcis
+dell-screen-manager.exe monitors     liste les écrans et celui qui répond en DDC/CI
 dell-screen-manager.exe read         affiche les valeurs actuelles (60, E9, E7)
 dell-screen-manager.exe apply <mode> applique un mode (identifiant ou nom)
 dell-screen-manager.exe set <vcp> <valeur>  écrit une commande DDC/CI (code VCP en hexadécimal)
@@ -64,6 +65,12 @@ test vidéo, l'écran passe en plein écran pour que l'entrée testée soit bien
 
 ### Interface
 
+- **Écran** : le programme pilote l'écran qui répond en DDC/CI, de préférence un Dell, et le retient par son
+  identifiant. Un laptop signale aussi **sa propre dalle**, qui ne répond pas en DDC/CI : s'il y a plusieurs
+  écrans, une liste permet de choisir (chacun est testé et marqué « DDC/CI : oui » ou « pas de DDC/CI »).
+  L'erreur « A device attached to the system is not functioning » signifie en général que le mauvais écran
+  est sélectionné, ou que DDC/CI est désactivé dans le menu de l'écran. `dell-screen-manager.exe monitors`
+  donne la même information.
 - **Appliquer** lance un mode ; la progression s'affiche pendant les pauses entre étapes.
 - Le champ de raccourci s'enregistre en cliquant dedans puis en appuyant sur la combinaison
   (au moins Ctrl, Alt ou Maj ; Retour arrière efface). Les raccourcis fonctionnent fenêtre fermée.

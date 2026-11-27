@@ -57,9 +57,9 @@ var frMessages = map[string]string{
 	"the shortcut %s is used by %q and %q": "le raccourci %s est utilisé par %q et %q",
 
 	// DDC/CI access
-	"no DDC/CI-capable monitor detected":      "aucun écran compatible DDC/CI détecté",
-	"monitor #%d not found (%d detected)":     "écran n°%d introuvable (%d détecté(s))",
-	"cannot read command %02X: %v":            "lecture de la commande %02X impossible : %v",
+	"no DDC/CI-capable monitor detected":  "aucun écran compatible DDC/CI détecté",
+	"monitor #%d not found (%d detected)": "écran n°%d introuvable (%d détecté(s))",
+	"cannot read command %02X: %v (is it the right monitor in the Monitor list? is DDC/CI enabled in its menu?)": "lecture de la commande %02X impossible : %v (est-ce le bon écran dans la liste « Écran » ? DDC/CI est-il activé dans son menu ?)",
 	"cannot write command %02X=%d: %v":        "écriture de la commande %02X=%d impossible : %v",
 	"cannot read the capabilities length: %v": "longueur des capacités illisible : %v",
 	"cannot read the capabilities: %v":        "capacités illisibles : %v",
@@ -72,6 +72,8 @@ var frMessages = map[string]string{
 	"shortcut already used by Windows or another application": "raccourci déjà utilisé par Windows ou une autre application",
 
 	// tray menu and command line
+	"yes":                 "oui",
+	"no":                  "non",
 	"cannot start: %v":    "démarrage impossible : %v",
 	"Open window":         "Ouvrir la fenêtre",
 	"Quit":                "Quitter",

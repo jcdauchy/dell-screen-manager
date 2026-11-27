@@ -30,6 +30,7 @@ an icon, makes it start with Windows and launches it. See [Installation](#instal
 dell-screen-manager.exe              tray icon + UI window
 dell-screen-manager.exe --background tray icon only (used by the start-with-Windows entry)
 dell-screen-manager.exe list         list the modes and their hotkeys
+dell-screen-manager.exe monitors     list the monitors and which one answers DDC/CI
 dell-screen-manager.exe read         show the current values (60, E9, E7)
 dell-screen-manager.exe apply <mode> apply a mode (identifier or name)
 dell-screen-manager.exe set <vcp> <value>   write a DDC/CI command (VCP code in hexadecimal)
@@ -64,6 +65,11 @@ full screen so the tested input is clearly visible.
 
 ### Interface
 
+- **Monitor**: the program drives the monitor that answers DDC/CI, preferring a Dell, and remembers it by its
+  identifier. A laptop also reports **its own panel**, which does not answer DDC/CI: if there are several
+  monitors, a list lets you choose (each is tested and marked "DDC/CI OK" or "no DDC/CI"). The error
+  "A device attached to the system is not functioning" usually means the wrong monitor is selected, or that
+  DDC/CI is off in the monitor's menu. `dell-screen-manager.exe monitors` shows the same information.
 - **Apply** runs a mode; progress is shown during the pauses between steps.
 - To set a hotkey, click in its field and press the combination (at least Ctrl, Alt or Shift;
   Backspace clears it). Hotkeys work when the window is closed.

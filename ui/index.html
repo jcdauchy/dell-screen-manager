@@ -59,6 +59,7 @@
   table { border-collapse: collapse; width: 100%; margin: 8px 0; }
   td, th { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
   .lang { width: auto; min-width: 120px; }
+  .monsel { width: auto; max-width: 100%; }
 </style>
 </head>
 <body>
@@ -112,6 +113,10 @@
 const FR = {
   "Looking for the monitor…": "Recherche de l'écran…",
   "Version {0}": "Version {0}",
+  "Monitor": "Écran",
+  "DDC/CI OK": "DDC/CI : oui",
+  "no DDC/CI": "pas de DDC/CI",
+  "This monitor does not answer DDC/CI. Choose another one in the list, and check that DDC/CI is enabled in the monitor's menu.": "Cet écran ne répond pas en DDC/CI. Choisissez-en un autre dans la liste, et vérifiez que DDC/CI est activé dans le menu de l'écran.",
   "My computers": "Mes ordinateurs",
   "+ Add a computer": "+ Ajouter un ordinateur",
   "Detection assistant…": "Assistant de détection…",
@@ -268,7 +273,7 @@ function applyStaticTexts() {
 const token = new URLSearchParams(location.search).get("t") || "";
 const $ = id => document.getElementById(id);
 
-let cfg = { monitorIndex: 0, computers: [], modes: [] };
+let cfg = { computers: [], modes: [] };
 let savedIds = new Set();   // modes already saved (the others cannot be applied yet)
 let live = {};              // values read from the monitor
 let caps = null;            // video inputs and USB ports announced by the monitor
@@ -674,13 +679,45 @@ function renderWizard() {
 
 /* ---------- loading and global actions ---------- */
 
-let monitorInfo = null;   // { monitors, index } from the last state
+let monitorInfo = null;   // { monitors, index } from the last state (descriptions only)
+let monList = null;       // { monitors: [{index, id, name, ddc, input}], selected } from /api/monitors
+
+function monitorLabel(m) {
+  return `#${m.index}  ${m.name}${m.id ? " (" + m.id + ")" : ""} — ` + (m.ddc ? t("DDC/CI OK") : t("no DDC/CI"));
+}
 
 function renderMonitor() {
+  const box = $("monitor");
+  box.replaceChildren();
+  if (monList && monList.monitors.length) {
+    const sel = monList.monitors.find(m => m.index === monList.selected) || monList.monitors[0];
+    if (monList.monitors.length === 1) {
+      box.append(t("Monitor") + ": " + monitorLabel(sel));
+    } else {
+      // Several monitors (a laptop also reports its own panel, which does not answer DDC/CI): let the user choose.
+      box.append(h("label", { class: "row" }, t("Monitor"),
+        h("select", { class: "monsel", onchange: e => chooseMonitor(parseInt(e.target.value, 10)) },
+          monList.monitors.map(m => h("option", { value: m.index, selected: m.index === sel.index }, monitorLabel(m))))));
+    }
+    if (!sel.ddc) box.append(h("div", { class: "err" }, t("This monitor does not answer DDC/CI. Choose another one in the list, and check that DDC/CI is enabled in the monitor's menu.")));
+    return;
+  }
   const m = monitorInfo;
-  $("monitor").textContent = !m ? t("Looking for the monitor…")
+  box.textContent = !m ? t("Looking for the monitor…")
     : m.monitors.length ? t("Monitor #{0}: {1} ({2} detected)", m.index, m.monitors[m.index] || t("not found"), m.monitors.length)
     : t("No DDC/CI-capable monitor detected");
+}
+
+async function loadMonitors() {
+  try { monList = await api("/api/monitors"); renderMonitor(); } catch (e) { /* busy or no monitor: keep what we have */ }
+}
+
+async function chooseMonitor(index) {
+  try {
+    await api("/api/monitor", { index });
+    caps = null;
+    await load(false); await loadMonitors(); await loadCaps();
+  } catch (e) { setStatus(t("Error: {0}", e.message), "err"); }
 }
 
 let versionInfo = null;   // { short: "v1.2.3" or "dev", build: "1.2.3 (abc1234, 2026-11-27)" }
@@ -703,7 +740,7 @@ async function load(initial) {
   hotkeyErrors = st.hotkeyErrors || {};
   $("autostart").checked = st.autostart;
   if (initial || !dirty) {
-    cfg = { monitorIndex: st.monitorIndex, computers: st.computers || [], modes: st.modes.map(m => ({
+    cfg = { computers: st.computers || [], modes: st.modes.map(m => ({
       id: m.id, name: m.name, hotkey: m.hotkey, kind: m.kind || "custom", target: m.target || "", steps: m.steps || [],
     })) };
     savedIds = new Set(cfg.modes.map(m => m.id));
@@ -724,10 +761,10 @@ $("addComputer").onclick = () => {
 };
 $("wizardBtn").onclick = openWizard;
 document.querySelectorAll("button[data-add]").forEach(b => { b.onclick = () => addMode(b.dataset.add); });
-$("reload").onclick = () => load(false).catch(e => setStatus(t("Error: {0}", e.message), "err"));
+$("reload").onclick = () => load(false).then(loadMonitors).catch(e => setStatus(t("Error: {0}", e.message), "err"));
 $("save").onclick = async () => {
   try {
-    const r = await api("/api/config", { monitorIndex: cfg.monitorIndex || 0, computers: cfg.computers, modes: cfg.modes });
+    const r = await api("/api/config", { computers: cfg.computers, modes: cfg.modes });
     hotkeyErrors = r.hotkeyErrors || {};
     savedIds = new Set(cfg.modes.map(m => m.id));
     markClean(); render();
@@ -751,7 +788,7 @@ $("quit").onclick = async () => {
 };
 
 renderMonitor();
-load(true).then(loadCaps).catch(e => setStatus(t("Error: {0}", e.message), "err"));
+load(true).then(loadCaps).then(loadMonitors).catch(e => setStatus(t("Error: {0}", e.message), "err"));
 </script>
 </body>
 </html>

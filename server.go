@@ -66,6 +66,8 @@ func (a *App) startServer() error {
 	mux.HandleFunc("/api/apply", a.guard(a.handleApply, true))
 	mux.HandleFunc("/api/capabilities", a.guard(a.handleCapabilities, true))
 	mux.HandleFunc("/api/probe", a.guard(a.handleProbe, true))
+	mux.HandleFunc("/api/monitors", a.guard(a.handleMonitors, true))
+	mux.HandleFunc("/api/monitor", a.guard(a.handleMonitor, true))
 	mux.HandleFunc("/api/config", a.guard(a.handleConfig, true))
 	mux.HandleFunc("/api/language", a.guard(a.handleLanguage, true))
 	mux.HandleFunc("/api/autostart", a.guard(a.handleAutostart, true))
@@ -130,7 +132,7 @@ func (a *App) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	st := State{
 		Monitors:     monitorDescriptions(),
-		MonitorIndex: cfg.MonitorIndex,
+		MonitorIndex: a.cachedMonitorIndex(),
 		Computers:    cfg.Computers,
 		Modes:        modeViews(cfg),
 		Autostart:    autostartEnabled(),
@@ -141,7 +143,9 @@ func (a *App) handleState(w http.ResponseWriter, r *http.Request) {
 		Status:       a.Status(),
 	}
 	if a.opMu.TryLock() { // do not read the monitor during a mode change
-		st.Values = a.ReadValues(cfg.MonitorIndex)
+		idx := a.monitorIndex()
+		st.MonitorIndex = idx
+		st.Values = a.ReadValues(idx)
 		a.opMu.Unlock()
 	}
 	hotkeyErrs.Lock()
@@ -194,17 +198,50 @@ func (a *App) handleProbe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"started": true})
 }
 
+// handleMonitors lists the monitors, each with a DDC/CI test, and the index of the one in use.
+func (a *App) handleMonitors(w http.ResponseWriter, r *http.Request) {
+	mons, idx, err := a.MonitorList()
+	if err != nil {
+		code := http.StatusInternalServerError
+		if isBusy(err) {
+			code = http.StatusConflict
+		}
+		http.Error(w, err.Error(), code)
+		return
+	}
+	writeJSON(w, map[string]any{"monitors": mons, "selected": idx})
+}
+
+// handleMonitor chooses the monitor to drive.
+func (a *App) handleMonitor(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Index int `json:"index"`
+	}
+	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req) != nil {
+		badRequest(w)
+		return
+	}
+	if err := a.SetMonitor(req.Index); err != nil {
+		code := http.StatusBadRequest
+		if isBusy(err) {
+			code = http.StatusConflict
+		}
+		http.Error(w, err.Error(), code)
+		return
+	}
+	writeJSON(w, map[string]int{"selected": req.Index})
+}
+
 func (a *App) handleConfig(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		MonitorIndex int        `json:"monitorIndex"`
-		Computers    []Computer `json:"computers"`
-		Modes        []Mode     `json:"modes"`
+		Computers []Computer `json:"computers"`
+		Modes     []Mode     `json:"modes"`
 	}
 	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req) != nil {
 		badRequest(w)
 		return
 	}
-	errs, err := a.SetConfig(req.MonitorIndex, req.Computers, req.Modes)
+	errs, err := a.SetConfig(req.Computers, req.Modes)
 	if err != nil && errs == nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
