@@ -1,0 +1,7 @@
+# Text files use LF in the working tree on every platform. Without this, a checkout on Windows (such as
+# the GitHub Actions runner, where git converts to CRLF) would embed CRLF files in the program and change
+# what tests that read the sources see.
+* text=auto eol=lf
+
+# Windows PowerShell 5.1 needs the UTF-8 BOM that install.ps1 starts with: keep the bytes as they are.
+*.ps1 text eol=lf

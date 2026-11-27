@@ -42,7 +42,8 @@ func TestReleaseWorkflowInjectsVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wf := string(b)
+	// A checkout on Windows may have CRLF line endings (git's autocrlf): compare on LF only.
+	wf := strings.ReplaceAll(string(b), "\r\n", "\n")
 	for _, name := range []string{"version", "commit", "date"} {
 		if !strings.Contains(wf, "-X main."+name+"=") {
 			t.Errorf("release.yml does not set main.%s with -X", name)

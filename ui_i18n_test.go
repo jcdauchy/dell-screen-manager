@@ -36,7 +36,8 @@ func uiTexts(t *testing.T) (used map[string]bool, fr map[string]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	html := string(b)
+	// A checkout on Windows may have CRLF line endings (git's autocrlf): compare on LF only.
+	html := strings.ReplaceAll(string(b), "\r\n", "\n")
 
 	start := strings.Index(html, "const FR = {")
 	end := strings.Index(html, "\n};\n")
