@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dell Screen Manager</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --text: #1b1f24; --muted: #667085; --line: #d9dde3;
+    --accent: #1f6feb; --accent-text: #ffffff; --danger: #c62828; --ok: #1a7f37; --warn: #9a6700; --soft: #eef4ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151a; --card: #1b2027; --text: #e6e9ee; --muted: #9aa4b2; --line: #2e3540;
+      --accent: #4c8dff; --accent-text: #0b1220; --danger: #ff6b6b; --ok: #4cc27a; --warn: #e3b341; --soft: #1a2536;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 700px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 18px 0 8px; }
+  .wiz h2 { margin-top: 0; }
+  .sub { color: var(--muted); margin-bottom: 12px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 14px; background: var(--card); border: 1px solid var(--line);
+         border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; }
+  .bar b { font-weight: 600; }
+  .status { min-height: 22px; margin: 0 0 12px; font-weight: 600; }
+  .status.run { color: var(--warn); } .status.err { color: var(--danger); } .status.ok { color: var(--ok); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  .wiz { border-color: var(--accent); background: var(--soft); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1 1 160px; min-width: 0; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 8px; }
+  @media (max-width: 520px) { .fields { grid-template-columns: 1fr; } }
+  label.f { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  input[type=text], input[type=number], select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px;
+         background: var(--bg); color: var(--text); font: inherit; }
+  input.hk { cursor: pointer; text-align: center; font-weight: 600; }
+  input.hk.rec { outline: 2px solid var(--accent); }
+  button { font: inherit; padding: 7px 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--card);
+           color: var(--text); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button.danger { color: var(--danger); }
+  button:disabled { opacity: .5; cursor: default; }
+  .err { color: var(--danger); font-size: 12px; margin-top: 4px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  .count { font-size: 28px; font-weight: 700; color: var(--accent); margin: 6px 0; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; color: var(--muted); }
+  .steps { display: grid; grid-template-columns: 70px 100px 110px 60px 36px; gap: 6px; margin-top: 8px; align-items: center; }
+  .steps input[type=checkbox] { justify-self: center; }
+  .steps .h { color: var(--muted); font-size: 12px; }
+  .foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 14px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  td, th { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dell Screen Manager</h1>
+  <div class="sub" id="monitor">Recherche de l'écran…</div>
+  <div class="bar" id="values"></div>
+  <div class="status" id="status"></div>
+
+  <h2>Mes ordinateurs</h2>
+  <div id="computers"></div>
+  <div class="row">
+    <button id="addComputer">+ Ajouter un ordinateur</button>
+    <button id="wizardBtn">Assistant de détection…</button>
+  </div>
+  <div id="wizard" style="margin-top:10px"></div>
+
+  <h2>Modes</h2>
+  <div id="modes"></div>
+  <div class="row">
+    <button data-add="full">+ Plein écran</button>
+    <button data-add="usb">+ Clavier/souris</button>
+    <button data-add="pbp">+ Côte à côte</button>
+    <button data-add="custom">+ Mode libre</button>
+  </div>
+
+  <div class="foot">
+    <button id="reload">Relire l'écran</button>
+    <button id="save" class="primary">Enregistrer</button>
+  </div>
+  <div class="foot">
+    <label class="row"><input type="checkbox" id="autostart"> Lancer au démarrage de Windows</label>
+    <button id="quit" class="danger">Quitter le programme</button>
+  </div>
+  <div class="hint">Raccourcis : cliquez dans le champ puis appuyez sur la combinaison (au moins Ctrl, Alt ou Maj).
+    Retour arrière pour effacer. Les raccourcis fonctionnent même quand cette fenêtre est fermée.</div>
+</main>
+<script>
+"use strict";
+const token = new URLSearchParams(location.search).get("t") || "";
+const $ = id => document.getElementById(id);
+
+let cfg = { monitorIndex: 0, computers: [], modes: [] };
+let savedIds = new Set();   // modes déjà enregistrés (les autres ne peuvent pas encore être appliqués)
+let live = {};              // valeurs lues sur l'écran
+let caps = null;            // entrées vidéo et ports USB annoncés par l'écran
+let dirty = false;
+let busy = false;
+let hotkeyErrors = {};
+let pollTimer = null;
+let wiz = null;
+const openSteps = new Set();
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function api(path, body) {
+  const opt = { headers: { "X-Token": token } };
+  if (body !== undefined) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
+  return r.json();
+}
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, "");
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) e.append(k instanceof Node ? k : document.createTextNode(k));
+  return e;
+}
+
+function markDirty() { dirty = true; $("save").textContent = "Enregistrer *"; }
+function markClean() { dirty = false; $("save").textContent = "Enregistrer"; }
+
+/* ---------- état de l'écran ---------- */
+
+function renderValues() {
+  const bar = $("values");
+  bar.replaceChildren();
+  if (!live || !Object.keys(live).length) { bar.append(h("span", {}, busy ? "Lecture suspendue pendant une opération…" : "Valeurs indisponibles")); return; }
+  for (const [code, label] of [["60", "Entrée vidéo (60)"], ["E9", "Mode PBP (E9)"], ["E7", "USB / KVM (E7)"]]) {
+    const v = live[code];
+    bar.append(h("span", {}, label + " : ", h("b", {}, v == null || v < 0 ? "?" : String(code === "60" ? (v & 0xff) : v))));
+  }
+}
+
+function setStatus(text, cls) {
+  const el = $("status");
+  el.textContent = text || ""; el.className = "status " + (cls || "");
+}
+
+function showStatus(s) {
+  busy = !!s.running;
+  if (s.running) setStatus(`${s.mode} : ${s.detail || `étape ${s.step}/${s.total}`}…`, "run");
+  else if (s.error) setStatus("Erreur : " + s.error, "err");
+  else if (s.message) setStatus(s.message, "ok");
+  else setStatus("");
+  const w = $("wizStatus");
+  if (w) w.textContent = s.running ? (s.detail || "en cours…") : "";
+  document.querySelectorAll("button[data-needs-idle]").forEach(b => { b.disabled = busy; });
+}
+
+async function untilIdle() {
+  for (;;) {
+    await sleep(500);
+    let s;
+    try { s = await api("/api/status"); } catch (e) { continue; }
+    showStatus(s);
+    if (!s.running) return s;
+  }
+}
+
+function startPolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(async () => {
+    try {
+      const s = await api("/api/status");
+      showStatus(s);
+      if (!s.running) { clearInterval(pollTimer); pollTimer = null; refreshValues(); }
+    } catch (e) { /* le programme s'est peut-être arrêté */ }
+  }, 600);
+}
+
+async function refreshValues() {
+  try { const st = await api("/api/state"); live = st.values || {}; renderValues(); } catch (e) {}
+}
+
+/* ---------- ordinateurs ---------- */
+
+function videoOptions(current) {
+  const opts = caps ? caps.inputs.map(o => ({ value: o.value, label: o.label })) : [];
+  if (current && !opts.some(o => o.value === current)) opts.push({ value: current, label: `Entrée ${current} (personnalisée)` });
+  return opts;
+}
+
+function usbOptions(current) {
+  const vals = new Set(caps ? caps.usb : []);
+  for (const c of cfg.computers) if (c.usb != null) vals.add(c.usb);
+  if (live && live.E7 != null && live.E7 >= 0) vals.add(live.E7);
+  if (current != null) vals.add(current);
+  return [...vals].sort((a, b) => a - b).map(v => ({
+    value: v,
+    label: `Port USB, valeur ${v}` + (live && live.E7 === v ? " (actuelle)" : ""),
+  }));
+}
+
+function usedBy(id) { return cfg.modes.filter(m => m.target === id).map(m => m.name); }
+
+function computerCard(c) {
+  const vsel = h("select", { onchange: e => { c.video = parseInt(e.target.value || "0", 10); markDirty(); renderModes(); } },
+    h("option", { value: "" }, "— non définie —"),
+    videoOptions(c.video).map(o => h("option", { value: o.value, selected: o.value === c.video }, o.label)));
+  const usel = h("select", { onchange: e => { c.usb = e.target.value === "" ? null : parseInt(e.target.value, 10); markDirty(); renderModes(); } },
+    h("option", { value: "" }, "— non défini —"),
+    usbOptions(c.usb).map(o => h("option", { value: o.value, selected: o.value === c.usb }, o.label)));
+  return h("div", { class: "card" },
+    h("div", { class: "row" },
+      h("div", { class: "grow" }, h("input", { type: "text", value: c.name, "aria-label": "Nom de l'ordinateur",
+        oninput: e => { c.name = e.target.value; markDirty(); } })),
+      h("button", { class: "danger", title: "Supprimer cet ordinateur", onclick: () => removeComputer(c) }, "Supprimer")),
+    h("div", { class: "fields" },
+      h("label", { class: "f" }, "Entrée vidéo (prise utilisée)", vsel,
+        h("button", { "data-needs-idle": true, disabled: busy || !c.video, onclick: () => testOne("video", c) }, "Tester cette entrée")),
+      h("label", { class: "f" }, "Câble USB (clavier/souris)", usel,
+        h("button", { "data-needs-idle": true, disabled: busy || c.usb == null, onclick: () => testOne("usb", c) }, "Tester ce port USB"))));
+}
+
+function renderComputers() {
+  const root = $("computers");
+  root.replaceChildren();
+  if (!cfg.computers.length) root.append(h("div", { class: "muted" }, "Aucun ordinateur. Ajoutez-en un, ou lancez l'assistant."));
+  cfg.computers.forEach(c => root.append(computerCard(c)));
+}
+
+function removeComputer(c) {
+  const used = usedBy(c.id);
+  if (used.length) { alert(`« ${c.name} » est utilisé par : ${used.join(", ")}.\nChangez ou supprimez ces modes d'abord.`); return; }
+  if (!confirm(`Supprimer « ${c.name} » ?`)) return;
+  cfg.computers = cfg.computers.filter(x => x.id !== c.id);
+  markDirty(); render();
+}
+
+async function testOne(kind, c) {
+  const value = kind === "video" ? c.video : c.usb;
+  const what = kind === "video"
+    ? `L'écran va afficher l'entrée ${value} en plein écran pendant 8 secondes, puis revenir à l'état d'origine.\nVous devriez voir « ${c.name} ».`
+    : `Le clavier et la souris branchés sur l'écran vont passer sur le port USB ${value} pendant 8 secondes, puis revenir.\nIls devraient réagir sur « ${c.name} ». Ils peuvent disparaître de cet ordinateur un instant.`;
+  if (!confirm(what)) return;
+  try { await api("/api/probe", { kind, value, seconds: 8 }); setStatus("Test en cours…", "run"); busy = true; startPolling(); }
+  catch (e) { setStatus("Erreur : " + e.message, "err"); }
+}
+
+/* ---------- modes ---------- */
+
+const kindLabels = { full: "Plein écran", usb: "Clavier/souris", pbp: "Côte à côte", custom: "Mode libre" };
+
+function resolveJS(m) {
+  if (!m.kind || m.kind === "custom") return { steps: m.steps || [] };
+  const c = cfg.computers.find(x => x.id === m.target);
+  if (!c) return { problem: "Choisissez un ordinateur." };
+  if (m.kind === "usb") return c.usb == null ? { problem: `« ${c.name} » n'a pas de port USB défini.` } : { steps: [{ vcp: "E7", value: c.usb }] };
+  if (!c.video) return { problem: `« ${c.name} » n'a pas d'entrée vidéo définie.` };
+  return { steps: [{ vcp: "60", value: c.video }, { vcp: "E9", value: m.kind === "pbp" ? 36 : 0 }] };
+}
+
+function autoName(kind, targetId) {
+  const c = cfg.computers.find(x => x.id === targetId);
+  const n = c ? c.name : "…";
+  if (kind === "full") return `${n} en plein écran`;
+  if (kind === "usb") return `Clavier/souris vers ${n}`;
+  return "Deux PC côte à côte";
+}
+
+function keyName(ev) {
+  const c = ev.code;
+  if (/^Key[A-Z]$/.test(c)) return c.slice(3);
+  if (/^Digit[0-9]$/.test(c)) return c.slice(5);
+  if (/^Numpad[0-9]$/.test(c)) return "Num" + c.slice(6);
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(c)) return c;
+  const map = { ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", Home: "Home", End: "End",
+                PageUp: "PageUp", PageDown: "PageDown", Insert: "Insert", Space: "Space" };
+  return map[c] || "";
+}
+
+function hotkeyField(m) {
+  const hk = h("input", { type: "text", class: "hk", readonly: true, value: m.hotkey || "", placeholder: "Aucun raccourci" });
+  hk.addEventListener("focus", () => { hk.classList.add("rec"); hk.value = ""; hk.placeholder = "Appuyez sur la combinaison…"; });
+  hk.addEventListener("blur", () => { hk.classList.remove("rec"); hk.value = m.hotkey || ""; hk.placeholder = "Aucun raccourci"; });
+  hk.addEventListener("keydown", ev => {
+    ev.preventDefault();
+    if (ev.key === "Tab") return;
+    if (ev.key === "Backspace" || ev.key === "Delete") { m.hotkey = ""; markDirty(); hk.blur(); return; }
+    if (ev.key === "Escape") { hk.blur(); return; }
+    const key = keyName(ev);
+    if (!key) return;
+    const mods = [ev.ctrlKey && "Ctrl", ev.altKey && "Alt", ev.shiftKey && "Shift", ev.metaKey && "Win"].filter(Boolean);
+    if (!mods.length) { hk.placeholder = "Ajoutez Ctrl, Alt ou Maj"; return; }
+    m.hotkey = [...mods, key].join("+"); markDirty(); delete hotkeyErrors[m.id]; hk.blur(); renderModes();
+  });
+  return hk;
+}
+
+function stepsEditor(m) {
+  const box = h("div", { class: "steps" },
+    h("div", { class: "h" }, "Commande"), h("div", { class: "h" }, "Valeur"), h("div", { class: "h" }, "Pause après (ms)"),
+    h("div", { class: "h", title: "Relit la valeur et la réécrit tant que l'écran ne l'a pas prise" }, "Vérifier"), h("div"));
+  m.steps.forEach((s, j) => {
+    box.append(
+      h("input", { type: "text", value: s.vcp, oninput: e => { s.vcp = e.target.value; markDirty(); } }),
+      h("input", { type: "number", min: 0, value: s.value, oninput: e => { s.value = parseInt(e.target.value || "0", 10); markDirty(); } }),
+      h("input", { type: "number", min: 0, max: 60000, step: 500, value: s.delayMs || 0, oninput: e => { s.delayMs = parseInt(e.target.value || "0", 10); markDirty(); } }),
+      h("input", { type: "checkbox", checked: !!s.verify, "aria-label": "Vérifier la valeur", onchange: e => { s.verify = e.target.checked; markDirty(); } }),
+      h("button", { title: "Supprimer l'étape", onclick: () => { m.steps.splice(j, 1); markDirty(); renderModes(); } }, "×"));
+  });
+  return h("div", {}, box,
+    h("div", { class: "row", style: "margin-top:8px" },
+      h("button", { onclick: () => { m.steps.push({ vcp: "60", value: 0, delayMs: 0, verify: false }); markDirty(); renderModes(); } }, "+ Étape")));
+}
+
+function modeCard(m, i) {
+  const r = resolveJS(m);
+  const body = [];
+  if (m.kind === "custom") {
+    const d = h("details", {}, h("summary", {}, `Étapes (${m.steps.length})`), stepsEditor(m));
+    if (openSteps.has(m.id)) d.open = true;
+    d.addEventListener("toggle", () => { d.open ? openSteps.add(m.id) : openSteps.delete(m.id); });
+    body.push(d);
+  } else {
+    const sel = h("select", { onchange: e => {
+        const old = m.target;
+        if (m.name === autoName(m.kind, old)) m.name = autoName(m.kind, e.target.value);
+        m.target = e.target.value; markDirty(); renderModes();
+      } },
+      cfg.computers.map(c => h("option", { value: c.id, selected: c.id === m.target }, c.name)));
+    const lbl = m.kind === "pbp" ? "Ordinateur sur l'entrée principale (l'autre moitié garde son entrée)" : (m.kind === "usb" ? "Clavier/souris vers" : "Ordinateur en plein écran");
+    body.push(h("label", { class: "f", style: "margin-top:8px" }, lbl, sel));
+    body.push(r.problem ? h("div", { class: "err" }, r.problem)
+      : h("div", { class: "muted", style: "margin-top:4px" }, "Étapes calculées : " + r.steps.map(s => `${s.vcp} = ${s.value}`).join(" → ")));
+  }
+  return h("div", { class: "card" },
+    h("div", { class: "row" },
+      h("div", { class: "grow" }, h("input", { type: "text", value: m.name, "aria-label": "Nom du mode", oninput: e => { m.name = e.target.value; markDirty(); } })),
+      h("div", { style: "width:170px" }, hotkeyField(m)),
+      h("button", { class: "primary", "data-needs-idle": true, disabled: busy || !!r.problem, onclick: () => applyMode(m) }, "Appliquer")),
+    h("div", { class: "row", style: "margin-top:4px" }, h("span", { class: "badge" }, kindLabels[m.kind] || "Mode libre")),
+    hotkeyErrors[m.id] ? h("div", { class: "err" }, "Raccourci non enregistré : " + hotkeyErrors[m.id]) : "",
+    body,
+    h("div", { class: "row", style: "margin-top:8px" },
+      h("button", { class: "danger", onclick: () => { if (confirm(`Supprimer « ${m.name} » ?`)) { cfg.modes.splice(i, 1); markDirty(); renderModes(); } } }, "Supprimer le mode")));
+}
+
+function renderModes() {
+  const root = $("modes");
+  root.replaceChildren();
+  cfg.modes.forEach((m, i) => root.append(modeCard(m, i)));
+}
+
+function addMode(kind) {
+  const first = cfg.computers[0];
+  cfg.modes.push({
+    id: "m" + Date.now().toString(36), kind, hotkey: "",
+    name: kind === "custom" ? "Nouveau mode" : autoName(kind, first && first.id),
+    target: kind === "custom" ? "" : (first ? first.id : ""),
+    steps: kind === "custom" ? [{ vcp: "60", value: 0, delayMs: 0, verify: false }] : [],
+  });
+  markDirty(); renderModes();
+}
+
+async function applyMode(m) {
+  if (!savedIds.has(m.id)) { alert("Enregistrez d'abord ce mode (bouton Enregistrer), puis appliquez-le."); return; }
+  if (dirty && !confirm("Des modifications ne sont pas enregistrées. Appliquer quand même la dernière version enregistrée de ce mode ?")) return;
+  try {
+    await api("/api/apply", { id: m.id });
+    setStatus(`${m.name} : démarrage…`, "run"); busy = true;
+    startPolling();
+  } catch (e) { setStatus("Erreur : " + e.message, "err"); }
+}
+
+/* ---------- assistant de détection ---------- */
+
+function openWizard() {
+  if (!cfg.computers.length) { alert("Ajoutez d'abord au moins un ordinateur (par exemple « Desktop » et « Portable »)."); return; }
+  wiz = { phase: "intro", video: true, usb: true, thisPC: cfg.computers[0].id, queue: [], i: 0, answers: { video: {}, usb: {} }, error: "" };
+  renderWizard();
+}
+
+function closeWizard() { wiz = null; renderWizard(); }
+
+async function wizardStart() {
+  if (!caps) { try { caps = await api("/api/capabilities"); } catch (e) {} }
+  const q = [];
+  if (wiz.video && caps) for (const o of caps.inputs) q.push({ kind: "video", value: o.value, label: o.label });
+  if (wiz.usb && caps) for (const v of caps.usb) q.push({ kind: "usb", value: v, label: `port USB, valeur ${v}` });
+  if (!q.length) { wiz.phase = "error"; wiz.error = "Rien à tester : cochez au moins une case."; renderWizard(); return; }
+  wiz.queue = q; wiz.i = 0; wiz.answers = { video: {}, usb: {} };
+  await wizardNext();
+}
+
+async function wizardNext() {
+  if (wiz.i >= wiz.queue.length) { wiz.phase = "summary"; renderWizard(); return; }
+  const q = wiz.queue[wiz.i];
+  wiz.phase = "running"; wiz.error = ""; renderWizard();
+  try { await api("/api/probe", { kind: q.kind, value: q.value, seconds: 8 }); }
+  catch (e) { wiz.phase = "error"; wiz.error = e.message; renderWizard(); return; }
+  busy = true;
+  const s = await untilIdle();
+  if (!wiz) return;
+  if (s.error) { wiz.phase = "error"; wiz.error = s.error; renderWizard(); return; }
+  wiz.phase = "ask"; renderWizard();
+}
+
+function wizardAnswer(compId) {
+  const q = wiz.queue[wiz.i];
+  wiz.answers[q.kind][q.value] = compId;
+  wiz.i++;
+  wizardNext();
+}
+
+function wizardMapping() {
+  const m = {};
+  for (const c of cfg.computers) m[c.id] = { video: null, usb: null };
+  for (const [v, id] of Object.entries(wiz.answers.video)) if (id && m[id] && m[id].video == null) m[id].video = Number(v);
+  for (const [v, id] of Object.entries(wiz.answers.usb)) if (id && m[id] && m[id].usb == null) m[id].usb = Number(v);
+  // L'ordinateur sur lequel on est garde le port USB actuel : c'est celui que le programme sait rétablir.
+  if (wiz.usb && m[wiz.thisPC] && live && live.E7 != null && live.E7 >= 0) m[wiz.thisPC].usb = live.E7;
+  return m;
+}
+
+function wizardApply() {
+  const m = wizardMapping();
+  for (const c of cfg.computers) {
+    if (m[c.id].video != null) c.video = m[c.id].video;
+    if (m[c.id].usb != null) c.usb = m[c.id].usb;
+  }
+  markDirty(); wiz = null; render();
+  setStatus("Réglages repris. Cliquez sur « Enregistrer » pour les conserver.", "ok");
+}
+
+function renderWizard() {
+  const root = $("wizard");
+  root.replaceChildren();
+  if (!wiz) return;
+  const card = h("div", { class: "card wiz" });
+  root.append(card);
+  const name = id => (cfg.computers.find(c => c.id === id) || {}).name || "?";
+
+  if (wiz.phase === "intro") {
+    card.append(h("h2", {}, "Assistant de détection"),
+      h("p", {}, "L'assistant essaie chaque entrée vidéo et chaque port USB pendant 8 secondes, puis rétablit tout automatiquement. " +
+        "Pendant un test, regardez l'écran (ou le clavier/la souris), puis dites ce que vous avez vu une fois le retour effectué."),
+      h("p", { class: "muted" }, "L'image peut devenir noire quelques secondes. Le clavier et la souris de l'écran peuvent quitter cet ordinateur, " +
+        "mais le programme les y ramène tout seul."),
+      h("label", { class: "row" }, h("input", { type: "checkbox", checked: wiz.video, onchange: e => { wiz.video = e.target.checked; } }), "Détecter les entrées vidéo"),
+      h("label", { class: "row" }, h("input", { type: "checkbox", checked: wiz.usb, onchange: e => { wiz.usb = e.target.checked; } }), "Détecter les ports USB"),
+      h("label", { class: "f", style: "margin-top:8px" }, "Quel ordinateur utilisez-vous en ce moment (celui qui affiche cette fenêtre) ?",
+        h("select", { onchange: e => { wiz.thisPC = e.target.value; } },
+          cfg.computers.map(c => h("option", { value: c.id, selected: c.id === wiz.thisPC }, c.name)))),
+      caps && !caps.fromMonitor ? h("div", { class: "muted", style: "margin-top:6px" }, "Remarque : " + (caps.note || "liste d'entrées par défaut") + ".") : "",
+      h("div", { class: "row", style: "margin-top:10px" },
+        h("button", { class: "primary", onclick: wizardStart }, "Commencer"),
+        h("button", { onclick: closeWizard }, "Annuler")));
+  } else if (wiz.phase === "running") {
+    const q = wiz.queue[wiz.i];
+    card.append(h("h2", {}, `Test ${wiz.i + 1} sur ${wiz.queue.length}`),
+      h("p", {}, q.kind === "video" ? `Regardez l'écran : l'entrée « ${q.label} » est affichée en plein écran.`
+                                    : `Essayez le clavier et la souris branchés sur l'écran : ils sont envoyés sur le ${q.label}.`),
+      h("div", { class: "count", id: "wizStatus" }, "préparation…"),
+      h("p", { class: "muted" }, "Tout reviendra automatiquement à l'état d'origine."));
+  } else if (wiz.phase === "ask") {
+    const q = wiz.queue[wiz.i];
+    const none = q.kind === "video" ? "Rien (écran noir ou « pas de signal »)" : "Nulle part (aucune réaction)";
+    card.append(h("h2", {}, `Test ${wiz.i + 1} sur ${wiz.queue.length} : ${q.label}`),
+      h("p", {}, q.kind === "video" ? "Qu'avez-vous vu à l'écran pendant ce test ?" : "Sur quel ordinateur le clavier ou la souris ont-ils réagi pendant ce test ?"),
+      h("div", { class: "row" },
+        cfg.computers.map(c => h("button", { class: "primary", onclick: () => wizardAnswer(c.id) }, c.name)),
+        h("button", { onclick: () => wizardAnswer(null) }, none)),
+      h("div", { class: "row", style: "margin-top:8px" },
+        h("button", { onclick: wizardNext }, "Refaire ce test"),
+        h("button", { class: "danger", onclick: closeWizard }, "Abandonner")));
+  } else if (wiz.phase === "summary") {
+    const m = wizardMapping();
+    const cell = (v, kind) => v == null ? h("span", { class: "muted" }, "non détecté (inchangé)")
+      : (kind === "video" ? ((caps && caps.inputs.find(o => o.value === v)) || { label: `Entrée ${v}` }).label : `Port USB, valeur ${v}`);
+    card.append(h("h2", {}, "Résultat"),
+      h("table", {}, h("tr", {}, h("th", {}, "Ordinateur"), h("th", {}, "Entrée vidéo"), h("th", {}, "USB")),
+        cfg.computers.map(c => h("tr", {}, h("td", {}, c.name), h("td", {}, cell(m[c.id].video, "video")), h("td", {}, cell(m[c.id].usb, "usb"))))),
+      h("p", { class: "muted" }, "« " + name(wiz.thisPC) + " » garde le port USB actuel de l'écran. Si deux entrées affichent le même ordinateur, la première est retenue."),
+      h("div", { class: "row" },
+        h("button", { class: "primary", onclick: wizardApply }, "Utiliser ces réglages"),
+        h("button", { onclick: closeWizard }, "Annuler")));
+  } else if (wiz.phase === "error") {
+    card.append(h("h2", {}, "Le test n'a pas abouti"), h("div", { class: "err" }, wiz.error),
+      h("div", { class: "row", style: "margin-top:8px" },
+        h("button", { onclick: () => { wiz.error = ""; wizardAnswer(null); } }, "Passer ce test"),
+        h("button", { onclick: wizardNext }, "Réessayer"),
+        h("button", { class: "danger", onclick: closeWizard }, "Abandonner")));
+  }
+}
+
+/* ---------- chargement et actions globales ---------- */
+
+function render() { renderValues(); renderComputers(); renderModes(); renderWizard(); }
+
+async function load(initial) {
+  const st = await api("/api/state");
+  $("monitor").textContent = st.monitors.length
+    ? `Écran n°${st.monitorIndex} : ${st.monitors[st.monitorIndex] || "introuvable"} (${st.monitors.length} détecté${st.monitors.length > 1 ? "s" : ""})`
+    : "Aucun écran compatible DDC/CI détecté";
+  live = st.values || {};
+  hotkeyErrors = st.hotkeyErrors || {};
+  $("autostart").checked = st.autostart;
+  if (initial || !dirty) {
+    cfg = { monitorIndex: st.monitorIndex, computers: st.computers || [], modes: st.modes.map(m => ({
+      id: m.id, name: m.name, hotkey: m.hotkey, kind: m.kind || "custom", target: m.target || "", steps: m.steps || [],
+    })) };
+    savedIds = new Set(cfg.modes.map(m => m.id));
+    markClean();
+  }
+  showStatus(st.status);
+  render();
+  if (st.status.running) startPolling();
+}
+
+async function loadCaps() {
+  try { caps = await api("/api/capabilities"); render(); } catch (e) {}
+}
+
+$("addComputer").onclick = () => {
+  cfg.computers.push({ id: "c" + Date.now().toString(36), name: "Nouvel ordinateur", video: 0, usb: null });
+  markDirty(); render();
+};
+$("wizardBtn").onclick = openWizard;
+document.querySelectorAll("button[data-add]").forEach(b => { b.onclick = () => addMode(b.dataset.add); });
+$("reload").onclick = () => load(false).catch(e => setStatus("Erreur : " + e.message, "err"));
+$("save").onclick = async () => {
+  try {
+    const r = await api("/api/config", { monitorIndex: cfg.monitorIndex || 0, computers: cfg.computers, modes: cfg.modes });
+    hotkeyErrors = r.hotkeyErrors || {};
+    savedIds = new Set(cfg.modes.map(m => m.id));
+    markClean(); render();
+    if (r.saveError) setStatus("Erreur de sauvegarde : " + r.saveError, "err");
+    else if (Object.keys(hotkeyErrors).length) setStatus("Enregistré, mais certains raccourcis n'ont pas pu être pris.", "err");
+    else setStatus("Enregistré.", "ok");
+  } catch (e) { setStatus("Erreur : " + e.message, "err"); }
+};
+$("autostart").onchange = async ev => {
+  try { await api("/api/autostart", { enabled: ev.target.checked }); }
+  catch (e) { ev.target.checked = !ev.target.checked; setStatus("Erreur : " + e.message, "err"); }
+};
+$("quit").onclick = async () => {
+  if (!confirm("Arrêter le programme ? Les raccourcis clavier cesseront de fonctionner.")) return;
+  try { await api("/api/quit", {}); } catch (e) {}
+  document.body.innerHTML = "<main><p>Programme arrêté. Vous pouvez fermer cette fenêtre.</p></main>";
+};
+
+load(true).then(loadCaps).catch(e => setStatus("Erreur : " + e.message, "err"));
+</script>
+</body>
+</html>

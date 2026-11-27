@@ -1,0 +1,26 @@
+{
+  "version": 3,
+  "monitorIndex": 0,
+  "iconPinned": false,
+  "computers": [
+    { "id": "desktop", "name": "Desktop", "video": 17, "usb": 5440 },
+    { "id": "portable", "name": "Portable", "video": 27, "usb": 1 }
+  ],
+  "modes": [
+    { "id": "deux-pc", "name": "Deux PC côte à côte", "hotkey": "Ctrl+Alt+1", "kind": "pbp", "target": "portable", "steps": null },
+    { "id": "desktop-plein", "name": "Desktop en plein écran", "hotkey": "Ctrl+Alt+2", "kind": "full", "target": "desktop", "steps": null },
+    { "id": "portable-plein", "name": "Portable en plein écran", "hotkey": "Ctrl+Alt+5", "kind": "full", "target": "portable", "steps": null },
+    { "id": "usb-desktop", "name": "Clavier/souris vers le desktop", "hotkey": "Ctrl+Alt+3", "kind": "usb", "target": "desktop", "steps": null },
+    { "id": "usb-portable", "name": "Clavier/souris vers le portable", "hotkey": "Ctrl+Alt+4", "kind": "usb", "target": "portable", "steps": null },
+    {
+      "id": "luminosite-50",
+      "name": "Exemple de mode libre : luminosité à 50 %",
+      "hotkey": "",
+      "kind": "custom",
+      "target": "",
+      "steps": [
+        { "vcp": "10", "value": 50, "delayMs": 0, "verify": false }
+      ]
+    }
+  ]
+}
