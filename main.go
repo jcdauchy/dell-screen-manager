@@ -173,6 +173,17 @@ func runCLI(args []string) int {
 			return 1
 		}
 		fmt.Println("terminé")
+	case "icon":
+		// Utilisé par install.ps1 pour donner une icône au raccourci du menu Démarrer.
+		if len(args) != 2 {
+			fmt.Fprintln(os.Stderr, "usage : icon <fichier.ico>")
+			return 2
+		}
+		if err := os.WriteFile(args[1], trayIcon(), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "erreur :", err)
+			return 1
+		}
+		fmt.Println("terminé")
 	default:
 		fmt.Println(`Dell Screen Manager
 
@@ -180,7 +191,8 @@ func runCLI(args []string) int {
   dell-screen-manager.exe list         liste les modes et raccourcis
   dell-screen-manager.exe read         affiche les valeurs actuelles (60, E9, E7)
   dell-screen-manager.exe apply <mode> applique un mode (identifiant ou nom)
-  dell-screen-manager.exe set <vcp> <valeur>   écrit une commande DDC/CI`)
+  dell-screen-manager.exe set <vcp> <valeur>   écrit une commande DDC/CI
+  dell-screen-manager.exe icon <fichier.ico>   écrit l'icône du programme dans un fichier`)
 	}
 	return 0
 }

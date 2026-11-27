@@ -20,6 +20,7 @@ dell-screen-manager.exe list         liste les modes et leurs raccourcis
 dell-screen-manager.exe read         affiche les valeurs actuelles (60, E9, E7)
 dell-screen-manager.exe apply <mode> applique un mode (identifiant ou nom)
 dell-screen-manager.exe set <vcp> <valeur>   écrit une commande DDC/CI (code en hexadécimal)
+dell-screen-manager.exe icon <fichier.ico>   écrit l'icône du programme (utilisé par install.ps1)
 ```
 
 ### Mes ordinateurs
@@ -71,6 +72,36 @@ Go 1.27 ou plus récent (version indiquée dans `go.mod`), Windows uniquement.
 go test ./...
 go build -trimpath -ldflags "-H=windowsgui -s -w" -o dist\dell-screen-manager.exe .
 ```
+
+## Installation sur un ordinateur
+
+Le script [`install.ps1`](install.ps1) installe le programme, crée un raccourci avec icône dans le menu
+Démarrer, l'ajoute au démarrage de Windows (l'icône apparaît alors dans la zone de notification et les
+raccourcis clavier sont actifs dès l'ouverture de session) et le lance. Il demande les droits
+administrateur et **se relance tout seul en mode élevé** (fenêtre UAC).
+
+```powershell
+.\install.ps1                      # installe l'exe placé à côté du script (ou dans .\dist)
+.\install.ps1 -Build -InstallGo    # compile depuis le dépôt (installe Go via winget si besoin)
+.\install.ps1 -Uninstall           # désinstalle en gardant la configuration
+```
+
+Si l'exécution de scripts est bloquée : `powershell -ExecutionPolicy Bypass -File .\install.ps1`.
+
+| Option | Effet |
+|---|---|
+| `-InstallDir <dossier>` | dossier d'installation (par défaut `C:\Program Files\DellScreenManager`) |
+| `-ExePath <exe>` | installe un exe déjà compilé |
+| `-Build` / `-InstallGo` | compile depuis les sources (Go requis) / installe Go avec winget |
+| `-AllUsers` | démarrage automatique pour tous les utilisateurs (`HKLM`) au lieu de l'utilisateur actuel |
+| `-NoStartup`, `-NoShortcut`, `-NoLaunch` | ne pas ajouter au démarrage / ne pas créer de raccourci / ne pas lancer |
+| `-DesktopShortcut` | ajoute aussi un raccourci sur le bureau |
+| `-Uninstall`, `-RemoveConfig` | désinstalle ; supprime aussi la configuration et le journal |
+
+La configuration est propre à chaque utilisateur Windows (`%APPDATA%\DellScreenManager`). Pour reprendre
+sur un second ordinateur les modes déjà réglés sur le premier, copiez son `config.json` au même endroit :
+il ne contient que des noms, des valeurs d'entrées et des raccourcis. Chaque ordinateur pilote l'écran par son
+propre câble vidéo (DDC/CI doit être activé dans le menu de l'écran).
 
 ## Valeurs observées sur le U4323QE
 
