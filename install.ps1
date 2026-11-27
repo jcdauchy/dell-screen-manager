@@ -213,9 +213,15 @@ function Resolve-Exe {
     Write-Step (T 'Building with {0}' @($go))
     $out = Join-Path $PSScriptRoot "dist\$ExeName"
     New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null
+    # A local build reports the version "dev"; the commit is added when git is available.
+    $ldflags = '-H=windowsgui -s -w'
+    if (Get-Command git.exe -ErrorAction SilentlyContinue) {
+        $commit = & git -C $PSScriptRoot rev-parse --short=7 HEAD 2>$null
+        if ($LASTEXITCODE -eq 0 -and $commit) { $ldflags += " -X main.commit=$commit" }
+    }
     Push-Location $PSScriptRoot
     try {
-        & $go build -trimpath -ldflags '-H=windowsgui -s -w' -o $out .
+        & $go build -trimpath -ldflags $ldflags -o $out .
         if ($LASTEXITCODE -ne 0) { throw (T 'The build failed.') }
     } finally {
         Pop-Location

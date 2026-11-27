@@ -26,7 +26,7 @@ func main() {
 	background := len(args) > 0 && args[0] == "--background"
 	initLog()
 	redirectStderr(logFile)
-	logf("starting (pid %d, arguments %v)", os.Getpid(), args)
+	logf("starting version %s (pid %d, arguments %v)", versionString(), os.Getpid(), args)
 
 	if !acquireSingleInstance() {
 		// Already running: just reopen the UI of the existing instance.
@@ -64,7 +64,7 @@ func onReady(app *App, showUI bool) {
 	logf("notification-area icon ready")
 	go app.pinIconOnce()
 	systray.SetIcon(trayIcon())
-	systray.SetTooltip("Dell Screen Manager")
+	systray.SetTooltip(appTitle())
 	systray.SetOnTapped(func() { openURL(app.uiURL()) })
 
 	open := systray.AddMenuItem(T("Open window"), "")
@@ -138,7 +138,8 @@ const helpEN = `Dell Screen Manager
   dell-screen-manager.exe read         show the current values (60, E9, E7)
   dell-screen-manager.exe apply <mode> apply a mode (identifier or name)
   dell-screen-manager.exe set <vcp> <value>   write a DDC/CI command (VCP code in hexadecimal)
-  dell-screen-manager.exe icon <file.ico>     write the program icon to a file`
+  dell-screen-manager.exe icon <file.ico>     write the program icon to a file
+  dell-screen-manager.exe version      show the version (also --version)`
 
 const helpFR = `Dell Screen Manager
 
@@ -147,12 +148,15 @@ const helpFR = `Dell Screen Manager
   dell-screen-manager.exe read         affiche les valeurs actuelles (60, E9, E7)
   dell-screen-manager.exe apply <mode> applique un mode (identifiant ou nom)
   dell-screen-manager.exe set <vcp> <valeur>  écrit une commande DDC/CI (code VCP en hexadécimal)
-  dell-screen-manager.exe icon <fichier.ico>  écrit l'icône du programme dans un fichier`
+  dell-screen-manager.exe icon <fichier.ico>  écrit l'icône du programme dans un fichier
+  dell-screen-manager.exe version      affiche la version (aussi --version)`
 
 // runCLI lets scripts use the program without the UI.
 func runCLI(args []string) int {
 	app := NewApp()
 	switch args[0] {
+	case "version", "--version", "-v":
+		fmt.Println(appName, versionString())
 	case "list":
 		cfg := app.Config()
 		for _, m := range cfg.Modes {

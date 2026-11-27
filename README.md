@@ -34,7 +34,10 @@ dell-screen-manager.exe read         show the current values (60, E9, E7)
 dell-screen-manager.exe apply <mode> apply a mode (identifier or name)
 dell-screen-manager.exe set <vcp> <value>   write a DDC/CI command (VCP code in hexadecimal)
 dell-screen-manager.exe icon <file.ico>     write the program icon to a file (used by install.ps1)
+dell-screen-manager.exe version      show the version (also --version)
 ```
+
+The version is also shown next to the title in the window and in the tray icon's tooltip.
 
 ### My computers
 
@@ -80,6 +83,11 @@ video inputs and USB ports to your setup. The log is `app.log` next to it: read-
 and any failure, including at Windows startup.
 
 ## Installation
+
+**From a release** (no Go needed): download `dell-screen-manager-vX.Y.Z-windows-amd64.zip` from the
+[Releases](https://github.com/jcdauchy/dell-screen-manager/releases) page, extract it, and run
+`.\install.ps1` from the extracted folder. `SHA256SUMS.txt` lets you check the download; see
+[RELEASING.md](RELEASING.md) (it also explains how a release is made).
 
 [`install.ps1`](install.ps1) installs the program, creates a Start menu shortcut with an icon, adds it
 to Windows startup (the tray icon then appears and the hotkeys are active as soon as you sign in) and

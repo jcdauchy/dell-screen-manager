@@ -34,7 +34,10 @@ dell-screen-manager.exe read         affiche les valeurs actuelles (60, E9, E7)
 dell-screen-manager.exe apply <mode> applique un mode (identifiant ou nom)
 dell-screen-manager.exe set <vcp> <valeur>  écrit une commande DDC/CI (code VCP en hexadécimal)
 dell-screen-manager.exe icon <fichier.ico>  écrit l'icône du programme dans un fichier (utilisé par install.ps1)
+dell-screen-manager.exe version      affiche la version (aussi --version)
 ```
+
+La version s'affiche aussi à côté du titre dans la fenêtre et dans l'infobulle de l'icône.
 
 ### Mes ordinateurs
 
@@ -80,6 +83,11 @@ adaptez les noms, entrées vidéo et ports USB à votre installation. Le journal
 les relectures de l'écran et les éventuels échecs, y compris au démarrage de Windows.
 
 ## Installation
+
+**Depuis une release** (sans Go) : téléchargez `dell-screen-manager-vX.Y.Z-windows-amd64.zip` sur la page
+[Releases](https://github.com/jcdauchy/dell-screen-manager/releases), extrayez-le, puis lancez
+`.\install.ps1` depuis le dossier extrait. `SHA256SUMS.txt` permet de vérifier le téléchargement ; voir
+[RELEASING.md](RELEASING.md) (en anglais), qui explique aussi comment une release est créée.
 
 [`install.ps1`](install.ps1) installe le programme, crée un raccourci avec icône dans le menu Démarrer, l'ajoute
 au démarrage de Windows (l'icône apparaît alors dans la zone de notification et les raccourcis clavier sont

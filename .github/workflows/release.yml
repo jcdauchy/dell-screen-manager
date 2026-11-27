@@ -1,0 +1,131 @@
+name: Release
+
+# Manual only: run it from the Actions tab ("Run workflow"). It tests and builds the program, packages
+# it and creates a GitHub release. How to use it: see RELEASING.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, without the leading v (e.g. 1.0.0, or 1.1.0-rc.1)"
+        required: true
+        type: string
+      draft:
+        description: "Create the release as a draft: you review it, then publish it yourself"
+        required: true
+        type: boolean
+        default: true
+      prerelease:
+        description: "Mark the release as a pre-release"
+        required: true
+        type: boolean
+        default: false
+
+# Never two releases at the same time.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build, package and publish
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write      # create the release (and its tag)
+      id-token: write      # sign the build provenance attestation
+      attestations: write  # store the attestation
+    env:
+      # Inputs go through the environment, never straight into a script (avoids script injection).
+      VERSION: ${{ inputs.version }}
+      DRAFT: ${{ inputs.draft }}
+      PRERELEASE: ${{ inputs.prerelease }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check the inputs
+        run: |
+          if ($env:GITHUB_REF -ne 'refs/heads/main') {
+            throw "Run this workflow from the main branch (it was started from $env:GITHUB_REF)."
+          }
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') {
+            throw "Invalid version '$env:VERSION'. Use MAJOR.MINOR.PATCH without a leading v, e.g. 1.0.0 or 1.1.0-rc.1."
+          }
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that this version is not already released
+        run: |
+          $tag = "v$env:VERSION"
+          if (git tag --list $tag) { throw "The tag $tag already exists." }
+          $existing = gh release list --limit 200 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE -ne 0) { throw "Could not list the existing releases." }
+          if ($existing -contains $tag) {
+            throw "A release $tag already exists (maybe a draft). Delete it first or choose another version."
+          }
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Vet and test
+        run: |
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { throw "go vet failed." }
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { throw "go test failed." }
+
+      - name: Build
+        run: |
+          $commit = $env:GITHUB_SHA.Substring(0, 7)
+          $date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $ldflags = "-H=windowsgui -s -w -X main.version=$env:VERSION -X main.commit=$commit -X main.date=$date"
+          go build -trimpath -ldflags $ldflags -o dist/dell-screen-manager.exe .
+          if ($LASTEXITCODE -ne 0) { throw "go build failed." }
+
+      - name: Check the version embedded in the program
+        run: |
+          $exe = (Resolve-Path dist/dell-screen-manager.exe).Path
+          Start-Process -FilePath $exe -ArgumentList 'version' -Wait -NoNewWindow -RedirectStandardOutput version.txt
+          $out = (Get-Content version.txt -Raw).Trim()
+          Write-Host $out
+          if ($out -notlike "*$env:VERSION*") { throw "The built program reports '$out', not $env:VERSION." }
+
+      - name: Package
+        run: ./scripts/package-release.ps1 -Version $env:VERSION
+
+      - name: Attest the build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/release/*.zip
+
+      - name: Create the GitHub release
+        run: |
+          $tag = "v$env:VERSION"
+          $zip = "dell-screen-manager-$tag-windows-amd64.zip"
+          $ghArgs = @($tag, "dist/release/$zip", 'dist/release/SHA256SUMS.txt',
+                      '--title', "Dell Screen Manager $tag", '--generate-notes', '--target', $env:GITHUB_SHA)
+          if ($env:DRAFT -eq 'true') { $ghArgs += '--draft' }
+          if ($env:PRERELEASE -eq 'true') { $ghArgs += '--prerelease' }
+          $url = gh release create @ghArgs
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed." }
+          $sha256 = ((Get-Content dist/release/SHA256SUMS.txt) -split '  ')[0]
+          @(
+            "## Release $tag",
+            "",
+            "- Draft: $env:DRAFT (a draft is only visible to you until you publish it)",
+            "- Pre-release: $env:PRERELEASE",
+            "- Release page: $url",
+            "- SHA-256 of the zip: ``$sha256``"
+          ) | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          Write-Host "Release created: $url"

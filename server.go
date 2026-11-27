@@ -136,6 +136,8 @@ func (a *App) handleState(w http.ResponseWriter, r *http.Request) {
 		Autostart:    autostartEnabled(),
 		Language:     lang,
 		LangResolved: curLang(),
+		Version:      shortVersion(),
+		Build:        versionString(),
 		Status:       a.Status(),
 	}
 	if a.opMu.TryLock() { // do not read the monitor during a mode change

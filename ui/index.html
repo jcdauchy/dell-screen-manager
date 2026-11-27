@@ -19,6 +19,7 @@
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
   main { max-width: 700px; margin: 0 auto; padding: 16px; }
   h1 { font-size: 18px; margin: 0 0 4px; }
+  .ver { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px; cursor: default; }
   h2 { font-size: 15px; margin: 18px 0 8px; }
   .wiz h2 { margin-top: 0; }
   .sub { color: var(--muted); margin-bottom: 12px; }
@@ -62,7 +63,7 @@
 </head>
 <body>
 <main>
-  <h1>Dell Screen Manager</h1>
+  <h1>Dell Screen Manager <span class="ver" id="version"></span></h1>
   <div class="sub" id="monitor">Looking for the monitor…</div>
   <div class="bar" id="values"></div>
   <div class="status" id="status"></div>
@@ -110,6 +111,7 @@
    in this file has a French entry. Server messages (status, errors) arrive already translated. */
 const FR = {
   "Looking for the monitor…": "Recherche de l'écran…",
+  "Version {0}": "Version {0}",
   "My computers": "Mes ordinateurs",
   "+ Add a computer": "+ Ajouter un ordinateur",
   "Detection assistant…": "Assistant de détection…",
@@ -681,13 +683,22 @@ function renderMonitor() {
     : t("No DDC/CI-capable monitor detected");
 }
 
-function render() { applyStaticTexts(); renderMonitor(); renderValues(); renderComputers(); renderModes(); renderWizard(); }
+let versionInfo = null;   // { short: "v1.2.3" or "dev", build: "1.2.3 (abc1234, 2026-11-27)" }
+
+function renderVersion() {
+  const el = $("version");
+  el.textContent = versionInfo ? t("Version {0}", versionInfo.short) : "";
+  el.title = versionInfo ? versionInfo.build : "";
+}
+
+function render() { applyStaticTexts(); renderVersion(); renderMonitor(); renderValues(); renderComputers(); renderModes(); renderWizard(); }
 
 async function load(initial) {
   const st = await api("/api/state");
   LANG = st.langResolved === "fr" ? "fr" : "en";
   langSetting = st.language || "auto";
   monitorInfo = { monitors: st.monitors, index: st.monitorIndex };
+  versionInfo = { short: st.version || "dev", build: st.build || "" };
   live = st.values || {};
   hotkeyErrors = st.hotkeyErrors || {};
   $("autostart").checked = st.autostart;

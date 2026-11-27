@@ -94,7 +94,7 @@ func statusText(s Status) string {
 	case s.Message != "":
 		return s.Message
 	}
-	return "Dell Screen Manager"
+	return appTitle()
 }
 
 // finish records the end of an operation.
@@ -474,6 +474,8 @@ type State struct {
 	Autostart    bool              `json:"autostart"`
 	Language     string            `json:"language"`     // setting: auto, en or fr
 	LangResolved string            `json:"langResolved"` // language in use: en or fr
+	Version      string            `json:"version"`      // "v1.2.3" or "dev"
+	Build        string            `json:"build"`        // "1.2.3 (abc1234, 2026-11-27)"
 	Status       Status            `json:"status"`
 	HotkeyErrors map[string]string `json:"hotkeyErrors"`
 }
